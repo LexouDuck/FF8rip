@@ -16,8 +16,8 @@ plus manifest.tsv in the output folder.
 
 Categories: monsters, party (battle body + first weapon), weapons, field (field map
 characters and objects: the main characters with every animation the maps give them,
-and every other model the maps use), stages (battle scenery; the sky is its own
-object, "sky_NN").
+and every other model the maps use), stages (battle scenery, named after their location;
+the sky is its own object, "sky_NN").
 
 --sample writes ff8sample_discN.zip: a small, representative part of the disc for
 developing and debugging ff8rip without the full image.
@@ -169,9 +169,10 @@ class Ripper:
                 else:
                     found[d] = (code, st, [img.disc])
         for d, (code, st, discs) in found.items():
-            base = self.folder("stages", code)
+            place = names.stage_name(code)
+            base = self.folder("stages", f"{code} {place}" if place else code)
             self.run(lambda: self.write("stages", base, stage.build_model(base, st),
-                                        dict(code=code, name=code, discs=_discs(discs))), code)
+                                        dict(code=code, name=place, discs=_discs(discs))), code)
         log(f"  stages: {len(found)}")
 
     # ---------------------------------------------------------------- field
