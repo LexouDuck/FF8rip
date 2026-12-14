@@ -6,7 +6,6 @@ import os
 import json
 import math
 import struct
-import sys
 
 import numpy as np
 from PIL import Image, ImageDraw

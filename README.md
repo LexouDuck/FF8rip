@@ -1,0 +1,91 @@
+# ff8rip — batch model ripper for Final Fantasy VIII (PS1)
+
+Rips the 3D models of the PlayStation version of Final Fantasy VIII into ready-to-upload
+folders: one folder per model, each containing
+
+| file | contents |
+|---|---|
+| `<name>.gltf` + `<name>.bin` | glTF 2.0: skinned mesh, **every animation as a separate clip** |
+| `<name>.dae` | COLLADA 1.4.1: skinned mesh, skeleton, all animations on one timeline + `<animation_clip>` ranges |
+| `<name>.obj` / `.mtl` | static mesh in the bind pose |
+| `<name>_texNN.png` | textures, used by all of the above |
+
+plus a `manifest.tsv` listing every model (category, folder, file code, name, discs it was
+found on, bone/triangle/texture/animation counts).
+
+No file embeds its textures (The Models Resource rejects glTF/FBX submissions that do):
+keep the PNGs next to the model files when moving them.
+
+No GUI and no Blender needed: plain Python 3.9+ with `numpy` and `Pillow`.
+
+## Install
+
+```
+pip install numpy pillow
+```
+
+## Usage
+
+```
+# all four discs at once (models found on several discs are ripped once)
+python ff8rip.py "FF8 (Disc 1).cue" "FF8 (Disc 2).cue" "FF8 (Disc 3).cue" "FF8 (Disc 4).cue" -o ff8_models
+
+# only some categories
+python ff8rip.py "FF8 (Disc 1).cue" -o out --only monsters,party
+python ff8rip.py "FF8 (Disc 1).cue" -o out --only field
+
+# only some output formats
+python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,obj
+```
+
+Inputs can be `.cue`, raw `.bin` (2352-byte sectors), `.iso`, `.bin.ecm`, an
+`FF8DISCn.IMG` pulled out of a disc, or a sample zip (see below). `.ecm` images are decoded
+to a temporary `.bin` (about 700 MB of free space per disc, `--tmp` picks the folder); the
+checksum stored in the `.ecm` is verified. `.chd` / `.pbp` images must be converted to
+`.bin/.cue` first (e.g. `chdman extractcd`).
+
+## What gets ripped
+
+| category (`--only`) | folder | contents |
+|---|---|---|
+| `monsters` | `Monsters/` | every enemy and boss, named with its in-game name (several monsters share a name: those get their file code, e.g. `Edea_c0m088`) |
+| `party` | `Party/` | the battle models of the party and guests (Squall, Squall in SeeD uniform, Laguna in Galbadian uniform…), each holding the character's first weapon; both animate together |
+| `weapons` | `Weapons/` | every weapon model, e.g. `Squall-Lion_Heart`, animated on its own (Zell's gloves and Kiros' katals have no bones of their own: they come with their owner's skeleton) |
+| `field` | `Field/` | field map characters: the main characters (`Squall_d000`…, one per outfit/version, file code kept) with **every distinct animation any field map gives them**, and every other model the maps use — NPCs, vehicles, props — named with their internal code (`p020`, `o007`…) |
+| `stages` | `Stages/` | battle scenery (`a0stg000`…), static, one object per piece; the sky dome is its own object (`sky_NN`), per-face shading is in vertex colours |
+
+Monsters, party members and weapons are ~1.65 m for Squall's battle stance; field models
+put Squall at 1.77 m; stages use the battle scale. Everything is Y up, metres, facing +Z.
+
+The bind pose (and the OBJ's pose) is the first frame of the idle animation. Animations
+run at the game's rates: 15 fps for battle, 30 fps for field models.
+
+## Sample zips (for development)
+
+```
+python ff8rip.py --sample "FF8 (Disc 1).cue"
+```
+
+writes `ff8sample_disc1.zip` (~30 MB): the disc's file tables, the first bytes of every
+file, every battle model, a spread of stages and field maps. ff8rip accepts it as input
+like a disc, which is how it was developed and tested without uploading whole discs.
+
+## How it works
+
+- `ff8img.py`: reads FF8DISCn.IMG straight from the disc image. The PS1 version has no
+  file names: it finds files through the game's own tables (root table at the start of
+  the IMG, battle table in BATTLE.OVL, field table in FIELD.OVL, world map table in
+  WORLD.OVL).
+- `battle.py`: battle `.dat` files (monsters, party bodies, weapons): skeleton,
+  geometry, bit-packed animations, TIM textures; textures are cut out of a virtual VRAM
+  through each face's own texture page and palette.
+- `field.py`: field character models (main_chr `.mch` files and the field maps'
+  character archives).
+- `stage.py`: battle stages.
+- `export.py`: glTF / COLLADA / OBJ / PNG writers.
+- `names.py`, `ff8text.py`: names of party models and weapons; FF8's text encoding.
+- `tools/render.py`: a small software renderer to check output without a 3D application.
+
+Thanks to the FF8 modding community whose research this builds on: the Qhimm wiki and
+FF8 Modding Wiki, OpenVIII, Deling (myst6re), the ff8_mch Blender add-on, and the FF8
+decompilation project.

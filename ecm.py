@@ -8,7 +8,6 @@ disc decodes in seconds instead of minutes. The checksum stored at the end of th
 is verified, so a successful decode is byte-exact with the original image.
 """
 import mmap
-import os
 
 import numpy as np
 
