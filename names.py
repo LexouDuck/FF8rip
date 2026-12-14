@@ -64,3 +64,28 @@ def body_name(code):
 def weapon_name(code):
     owner = CHARACTERS.get(code[1], "Party")
     return f"{owner} - {WEAPONS.get(code, code)}"
+
+
+# Field main character models (main_chr/dNNN.mch), by the character they show. Several
+# files per character: outfits (SeeD uniform, Galbadian uniform...) and special-purpose
+# versions, which keep their file code in the name.
+FIELD_MAIN = {}
+for _char, _codes in (
+        ("Squall", (0, 1, 2, 3, 4, 5, 6, 7, 49, 52, 53, 60)),
+        ("Zell", (9, 10, 11, 12, 14, 69)),
+        ("Irvine", (15, 16, 17, 70)),
+        ("Quistis", (18, 19, 20, 21, 50, 68)),
+        ("Rinoa", (22, 23, 24, 25, 26, 51, 61, 67, 75)),
+        ("Selphie", (27, 28, 29, 30, 66)),
+        ("Seifer", (32, 33, 34, 35, 36, 37, 65)),
+        ("Edea", (40, 41, 42, 74)),
+        ("Laguna", (43, 44, 62, 71)),
+        ("Kiros", (45, 46, 63, 72)),
+        ("Ward", (47, 48, 64, 73)),
+        ("Child", (54, 55, 56, 57, 58, 59))):
+    for _c in _codes:
+        FIELD_MAIN[f"d{_c:03d}"] = _char
+
+
+def field_main_name(code):
+    return f"{FIELD_MAIN.get(code, 'Character')} {code}"

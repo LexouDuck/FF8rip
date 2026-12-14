@@ -1,0 +1,233 @@
+"""
+Field character models.
+
+- main_chr/dNNN.mch (the field table's first entries): party members and recurring
+  characters. TIM offsets (top byte = flags) ending in 0xFFFFFFFF, then the model offset,
+  then the TIMs and the model. Their animations aren't in the .mch: each field map's
+  character archive carries the ones that map needs.
+- each field map's character archive (the .lzk beside its .mim/.dat): a header of
+  variable-length entries:
+      u32 offset, u32 size, u32 size2,
+      main character:  u32 0xD01000nn (nn = main_chr index), u32 0
+      other character: u32 TIM offset..., u32 0xFFFFFFFF, u32 model offset
+      char name[4] ("d000", "p020", "n012", "o003"...), u8 r, g, b, 0, u32 0xEEEEEEEE
+  (a few maps leave out the name, colour and marker), and at each offset an LZS block: for a main character its animations, for any other
+  character a whole model (TIMs + model, as in an .mch) whose animations are inside it.
+
+Model (offsets relative to the model's start):
+  u32 bones, vertices, texture-animation size, faces, unk, skin groups, unk;
+  u16 triangles, quads; u32 offsets: bones, vertices, texture animation, faces, unk,
+  skin groups, animations
+  bone (64 bytes):   u16 parent (1-based, 0 = none), u16, u16, u16, s16 length, ...
+  vertex (8 bytes):  s16 x, y, z, pad  (relative to its bone)
+  face (64 bytes):   u8 GPU opcode (0x25 triangle, 0x2D quad)..., u16 vertex[4] at 12,
+                     normals at 20, colours at 28, u8 uv[4][2] at 44, u16 texture at 54
+  skin group (8):    u16 first vertex, u16 count, u16 bone (1-based), u16 pad
+  animations:        u16 count; each: u16 frames, u16 bones; per frame: s16 x, y, z
+                     root offset, then 4 bytes per bone: three 10-bit angles
+                     (b0 | (b3 & 3) << 8 = z, b1 | (b3 & 0xC) << 6 = x,
+                     b2 | (b3 & 0x30) << 4 = y), in 1/1024 turns
+"""
+import struct
+
+import numpy as np
+
+import battle
+from psx import TIM, lzs_decompress
+
+FPS = 30                # field animations: one frame per 30 Hz tick
+UNITS_PER_METRE = 196.0  # Squall is ~347 units tall: 1.77 m
+POS_SCALE = 1
+# Field model space: X points down (head at -X), the model faces -Z. Output: Y up, facing +Z.
+AXES = np.array([[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])
+# animation root offsets are stored (a, b, height above the ground)
+POS_AXES = np.array([[0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+
+
+class FormatError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------- textures
+
+def tim_list(data, base=0):
+    """TIM offset list at base (each u32, flags in the top byte) ending with 0xFFFFFFFF;
+    returns (TIMs, offset of the word after the terminator)."""
+    tims, p = [], base
+    while p + 4 <= len(data):
+        w = struct.unpack_from("<I", data, p)[0]
+        p += 4
+        if w == 0xFFFFFFFF:
+            return tims, p
+        try:
+            tims.append(TIM(data, base + (w & 0xFFFFFF)))
+        except (ValueError, struct.error):
+            tims.append(None)
+        if len(tims) > 32:
+            break
+    raise FormatError("no TIM list terminator")
+
+
+# --------------------------------------------------------------------------- model
+
+class FieldModel:
+    def __init__(self, data, model_off, tims):
+        hdr = struct.unpack_from("<7I2H8I", data, model_off)
+        (nb, nv, _ta, nf, _u1, ngroups, _u2, ntri, nquad,
+         o_bones, o_verts, _o_ta, o_faces, _o_u1, o_groups, o_anims, _o_u2) = hdr
+        if not (0 < nb < 128 and 0 < nv < 8192 and nf < 8192 and ngroups < 512):
+            raise FormatError("bad model header")
+        M = model_off
+        self.parents, self.lengths = [], []
+        for b in range(nb):
+            par, _po, _a, _b, ln = struct.unpack_from("<4Hh", data, M + o_bones + 64 * b)
+            self.parents.append(par - 1 if 0 < par <= nb and par - 1 != b else -1)
+            self.lengths.append(ln)
+        v = np.frombuffer(data, np.int16, nv * 4, M + o_verts).reshape(nv, 4)
+        self.verts = v[:, :3].astype(float)
+        self.vbones = np.zeros(nv, np.int64)
+        for g in range(ngroups):
+            first, cnt, bone, _pad = struct.unpack_from("<4H", data, M + o_groups + 8 * g)
+            self.vbones[first:first + cnt] = min(max(bone - 1, 0), nb - 1)
+        self.tims = tims
+        self.faces = []
+        for i in range(nf):
+            f = M + o_faces + 64 * i
+            op = data[f + 3]
+            idx = struct.unpack_from("<4H", data, f + 12)
+            uv = [(data[f + 44 + 2 * k], data[f + 45 + 2 * k]) for k in range(4)]
+            tex = struct.unpack_from("<H", data, f + 54)[0]
+            n = 4 if op & 0x08 else 3
+            if any(i >= nv for i in idx[:n]):
+                continue
+            self.faces.append((idx[:n], uv[:n], tex))
+        self.anims = read_animations(data, M + o_anims, nb) if o_anims else []
+
+    @property
+    def bone_count(self):
+        return len(self.parents)
+
+
+def read_animations(data, p, nbones):
+    """List of (pos (F,1,3), rot (F,B,3)) in raw units (rotations as 1/4096 turns)."""
+    if p + 2 > len(data):
+        return []
+    n = struct.unpack_from("<H", data, p)[0]
+    p += 2
+    out = []
+    for _a in range(min(n, 512)):
+        if p + 4 > len(data):
+            break
+        frames, bones = struct.unpack_from("<2H", data, p)
+        p += 4
+        if bones != nbones or frames == 0 or p + frames * (6 + 4 * bones) > len(data):
+            break
+        pos = np.zeros((frames, 1, 3))
+        rot = np.zeros((frames, bones, 3))
+        for f in range(frames):
+            pos[f, 0] = struct.unpack_from("<3h", data, p)
+            p += 6
+            raw = np.frombuffer(data, np.uint8, 4 * bones, p).reshape(bones, 4).astype(np.int64)
+            p += 4 * bones
+            a = raw[:, 0] | ((raw[:, 3] & 3) << 8)
+            b = raw[:, 1] | ((raw[:, 3] & 0xC) << 6)
+            c = raw[:, 2] | ((raw[:, 3] & 0x30) << 4)
+            rot[f] = np.stack([a, b, c], 1) << 2
+        out.append((pos, rot))
+    return out
+
+
+def load_mch(data):
+    """(FieldModel, TIMs) of a main_chr .mch file."""
+    tims, p = tim_list(data, 0)
+    model_off = struct.unpack_from("<I", data, p)[0]
+    return FieldModel(data, model_off, tims)
+
+
+# --------------------------------------------------------------------------- archives
+
+class ArchiveEntry:
+    def __init__(self, name, offset, size, main_index, tim_offsets, model_off, color):
+        self.name, self.offset, self.size = name, offset, size
+        self.main_index, self.tim_offsets, self.model_off, self.color = main_index, tim_offsets, model_off, color
+
+
+def read_archive(data):
+    """Entries of a field map's character archive."""
+    out = []
+    p = 0
+    end = len(data)
+    while p + 32 <= min(end, 0x2000):
+        off, size, _size2 = struct.unpack_from("<3I", data, p)
+        if off == 0 or off % 0x800 or off >= len(data) or off < p:
+            break                  # blocks start on 2 KiB boundaries
+        end = min(end, off)
+        q = p + 12
+        w = struct.unpack_from("<I", data, q)[0]
+        main_index, tim_offs, model_off = None, [], None
+        if w & 0xFFFFFF00 == 0xD0100000:
+            main_index = w & 0xFF
+            q += 8
+        else:
+            while q + 4 <= len(data):
+                w = struct.unpack_from("<I", data, q)[0]
+                q += 4
+                if w == 0xFFFFFFFF:
+                    break
+                tim_offs.append(w)
+                if len(tim_offs) > 32:
+                    raise FormatError("bad archive entry")
+            model_off = struct.unpack_from("<I", data, q)[0]
+            q += 4
+        if q + 12 <= len(data) and struct.unpack_from("<I", data, q + 8)[0] == 0xEEEEEEEE:
+            name = data[q:q + 4].decode("ascii", "replace")
+            color = tuple(data[q + 4:q + 7])
+            q += 12
+        else:
+            # some maps (mostly debug ones) list entries without name, colour and marker
+            name, color = None, None
+        out.append(ArchiveEntry(name, off, size, main_index, tim_offs, model_off, color))
+        p = q
+    return out
+
+
+def entry_data(data, e):
+    return lzs_decompress(data, e.offset)
+
+
+def load_npc(data, e):
+    """FieldModel of a non-main character entry (its block holds TIMs + model)."""
+    block = entry_data(data, e)
+    tims = []
+    for o in e.tim_offsets:
+        try:
+            tims.append(TIM(block, o & 0xFFFFFF))
+        except (ValueError, struct.error):
+            tims.append(None)
+    return FieldModel(block, e.model_off, tims)
+
+
+# --------------------------------------------------------------------------- export
+
+def build_model(name, fm, anims=None, scale=1.0 / UNITS_PER_METRE, bind=None):
+    """export.Model of a FieldModel with its own or the given animations; bind: a frame
+    for the bind pose when there are no animations."""
+    skel = battle.Skeleton.__new__(battle.Skeleton)
+    skel.parents, skel.lengths, skel.count = fm.parents, fm.lengths, fm.bone_count
+    skel.rest = [(0, 0, 0)] * fm.bone_count
+    images, mats = [], {}
+    polys = []
+    for idx, uv, tex in fm.faces:
+        t = fm.tims[tex] if tex < len(fm.tims) else None
+        if t is None:
+            polys.append((idx, np.zeros((len(idx), 2)), -1))
+            continue
+        if tex not in mats:
+            mats[tex] = len(images)
+            images.append(t.rgba())
+        w, h = t.pixel_width, t.height
+        polys.append((idx, np.array([[u / w, v / h] for u, v in uv]), mats[tex]))
+    anims = fm.anims if anims is None else anims
+    return battle.to_model(name, skel, fm.verts, fm.vbones, polys, images, anims, scale,
+                           pos_scale=POS_SCALE, fps=FPS, rot_order="xyz", axes=AXES, pos_axes=POS_AXES,
+                           bind=bind if not anims else None)

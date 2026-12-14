@@ -239,8 +239,9 @@ class TextureSet:
 
 # --------------------------------------------------------------------------- posing
 
-def rot_matrices(angles):
-    """(..., 3) raw angles (1/4096 turn) -> (..., 3, 3) Ry(y) Rx(x) Rz(z)."""
+def rot_matrices(angles, order="yxz"):
+    """(..., 3) raw angles (1/4096 turn) -> (..., 3, 3) rotation matrices, the product of
+    the axis rotations in the given order (battle: Ry(y) Rx(x) Rz(z))."""
     a = np.asarray(angles, float) * (2 * math.pi / 4096)
     cx, sx = np.cos(a[..., 0]), np.sin(a[..., 0])
     cy, sy = np.cos(a[..., 1]), np.sin(a[..., 1])
@@ -249,20 +250,21 @@ def rot_matrices(angles):
     rx = np.stack([one, zero, zero, zero, cx, -sx, zero, sx, cx], -1).reshape(a.shape[:-1] + (3, 3))
     ry = np.stack([cy, zero, sy, zero, one, zero, -sy, zero, cy], -1).reshape(a.shape[:-1] + (3, 3))
     rz = np.stack([cz, -sz, zero, sz, cz, zero, zero, zero, one], -1).reshape(a.shape[:-1] + (3, 3))
-    return ry @ rx @ rz
+    m = dict(x=rx, y=ry, z=rz)
+    return m[order[0]] @ m[order[1]] @ m[order[2]]
 
 
-def world_pose(skel, pos, rot):
+def world_pose(skel, pos, rot, pos_scale=POS_SCALE, rot_order="yxz", pos_axes=None):
     """World rotation (B,3,3) and translation (B,3) of every bone for one frame (raw).
     pos: (R,3) one root position per root bone (in bone order), in position units."""
-    R = rot_matrices(rot)
+    R = rot_matrices(rot, rot_order)
     W = np.zeros((skel.count, 3, 3))
     T = np.zeros((skel.count, 3))
     r = 0
     for b in range(skel.count):
         p = skel.parents[b]
         if p < 0:
-            W[b], T[b] = R[b], np.asarray(pos[min(r, len(pos) - 1)], float) * POS_SCALE
+            W[b], T[b] = R[b], root_offset(pos[min(r, len(pos) - 1)], pos_scale, pos_axes)
             r += 1
         else:
             W[b] = W[p] @ R[b]
@@ -270,34 +272,45 @@ def world_pose(skel, pos, rot):
     return W, T
 
 
-# PS1 (Y down) -> output (Y up): 180 degrees about X
+def root_offset(pos, pos_scale, pos_axes=None):
+    """A root position from an animation frame, in model units. pos_axes (3x3) reorders
+    it when the animation stores it in other axes than the model."""
+    p = np.asarray(pos, float) * pos_scale
+    return p if pos_axes is None else pos_axes @ p
+
+
+# PS1 battle space (Y down, facing +Z) -> output (Y up, facing +Z): 180 degrees about X
 G = np.diag([1.0, -1.0, -1.0])
-G_Q = np.array([0.0, 1.0, 0.0, 0.0])     # w, x, y, z
 
 
-def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_PER_METRE):
+def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_PER_METRE,
+             pos_scale=POS_SCALE, fps=FPS, rot_order="yxz", axes=G, pos_axes=None, bind=None):
     """export.Model; bind pose = first frame of the first animation.
     polys: (vertex indices, uv (n,2), material); anims: list of (pos (F,R,3), rot (F,B,3))
-    or None."""
+    or None. axes: proper rotation from the file's space to output space (Y up, facing
+    +Z). bind: a (pos, rot) frame to use as the bind pose instead of the first animation's."""
     m = export.Model(name)
+    G_Q = export.mat_to_quat(axes)
     nb = skel.count
     first = next((a for a in anims if a is not None), None)
     nroots = sum(1 for p in skel.parents if p < 0)
-    if first is not None:
+    if bind is not None:
+        bind_pos, bind_rot = bind[0][0], bind[1][0]
+    elif first is not None:
         bind_pos, bind_rot = first[0][0], first[1][0]
     else:
         bind_pos, bind_rot = np.zeros((nroots, 3)), np.zeros((nb, 3))
-    W, T = world_pose(skel, bind_pos, bind_rot)
+    W, T = world_pose(skel, bind_pos, bind_rot, pos_scale, rot_order, pos_axes)
 
     # ---- skeleton (local transforms; the turn to Y up goes on the roots)
     def local(pos, rot):
-        q = export.mat_to_quat(rot_matrices(rot))
+        q = export.mat_to_quat(rot_matrices(rot, rot_order))
         t = np.zeros((nb, 3))
         r = 0
         for b in range(nb):
             p = skel.parents[b]
             if p < 0:
-                t[b] = G @ (np.asarray(pos[min(r, len(pos) - 1)], float) * POS_SCALE) * scale
+                t[b] = axes @ root_offset(pos[min(r, len(pos) - 1)], pos_scale, pos_axes) * scale
                 q[b] = export.qmul(G_Q, q[b])
                 r += 1
             else:
@@ -319,13 +332,13 @@ def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_
         for f in range(1, F):        # keep quaternions continuous for interpolation
             flip = np.sum(q[f] * q[f - 1], axis=-1) < 0
             q[f][flip] *= -1
-        m.anims.append(dict(name=f"anim_{i:02d}", fps=FPS, t=t, q=q))
+        m.anims.append(dict(name=f"anim_{i:02d}", fps=fps, t=t, q=q))
 
     # ---- mesh in the bind pose
     verts = np.asarray(verts, float).reshape(-1, 3)
     bones = np.clip(np.asarray(vbones, np.int64), 0, nb - 1)
     world = np.einsum("nij,nj->ni", W[bones], verts) + T[bones]
-    world = (world @ G.T) * scale
+    world = (world @ axes.T) * scale
     prims = {}
     for idx, uv, mat in polys:
         pr = prims.setdefault(mat, dict(corners=[], uv=[]))

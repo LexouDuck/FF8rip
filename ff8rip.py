@@ -14,7 +14,9 @@ Each model gets its own folder, <category>/<name>/, containing:
     <name>_texNN.png           textures (referenced by all of the above, never embedded)
 plus manifest.tsv in the output folder.
 
-Categories: monsters, party (body + first weapon), weapons.
+Categories: monsters, party (battle body + first weapon), weapons, field (field map
+characters and objects: the main characters with every animation the maps give them,
+and every other model the maps use).
 
 --sample writes ff8sample_discN.zip: a small, representative part of the disc for
 developing and debugging ff8rip without the full image.
@@ -37,9 +39,11 @@ import battle  # noqa: E402
 import export  # noqa: E402
 import names  # noqa: E402
 import rip_battle  # noqa: E402
+import rip_field  # noqa: E402
+import field  # noqa: E402
 
-CATEGORIES = ("monsters", "party", "weapons")
-FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons")
+CATEGORIES = ("monsters", "party", "weapons", "field")
+FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", field="Field")
 
 
 def log(*a, **k):
@@ -53,7 +57,10 @@ def safe(s):
 
 
 def write_tsv(path, rows):
-    keys = list(rows[0].keys()) if rows else ["folder"]
+    keys = []
+    for r in rows:
+        keys += [k for k in r if k not in keys]
+    keys = keys or ["folder"]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\t".join(keys) + "\n")
         for r in rows:
@@ -148,6 +155,30 @@ class Ripper:
                     n_weap += 1
             log(f"  party: {n_body} bodies, {n_weap} weapons")
 
+    # ---------------------------------------------------------------- field
+
+    def field(self, imgs):
+        mains, npcs = rip_field.collect(imgs, log)
+        allc = list(mains.values()) + list(npcs.values())
+        binds = rip_field.bind_frames(allc)
+        for key, c in mains.items():
+            code = key.split("@")[0]
+            name = names.field_main_name(code)
+            base = self.folder("field", name)
+            info = dict(code=key, name=name, discs=_discs(c.discs), maps=len(c.places))
+            self.run(lambda: self.write("field", base, field.build_model(
+                base, c.fm, c.ordered_anims(), bind=binds.get(id(c))), info), key)
+        counts = collections.Counter(c.name for c in npcs.values())
+        for key, c in npcs.items():
+            name = c.name or f"model_{key[:6]}"
+            if c.name and counts[c.name] > 1:
+                name = f"{c.name}_{key[:6]}"
+            base = self.folder("field", name)
+            info = dict(code=c.name or "", name=name, discs=_discs(c.discs), maps=len(c.places))
+            self.run(lambda: self.write("field", base, field.build_model(
+                base, c.fm, c.ordered_anims(), bind=binds.get(id(c))), info), name)
+        log(f"  field: {len(mains)} main characters, {len(npcs)} other models")
+
     def run(self, fn, what):
         try:
             fn()
@@ -195,6 +226,8 @@ def main():
         os.makedirs(args.out, exist_ok=True)
         r = Ripper(args)
         r.battle(imgs, cats)
+        if "field" in cats:
+            r.field(imgs)
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
         for img in imgs:
             img.close()
