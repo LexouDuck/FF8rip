@@ -23,7 +23,7 @@ from psx import TIM, lzs_decompress
 
 # stage vertices are in battle root-position units (16 battle model vertex units)
 UNITS_PER_METRE = 16384.0 / 16
-GROUP_NAMES = ("ground", "objects_1", "objects_2", "sky")
+GROUP_NAMES = ("scenery", "ground", "objects", "sky")
 
 
 class FormatError(Exception):
@@ -86,16 +86,88 @@ class Stage:
 BLEND_NAMES = {0: "_half", 1: "_add", 2: "_sub", 3: "_addquarter"}
 
 
-def build_model(name, st, scale=1.0 / UNITS_PER_METRE):
-    """A static export.Model: one object per stage model, grouped ground/objects/sky."""
+def _poly_normal(p):
+    """Unit normal of an output polygon (corners in PS1 order), on its visible side."""
+    n = np.cross(p[1] - p[0], p[2] - p[0])
+    if len(p) == 4:
+        n += np.cross(p[2] - p[3], p[1] - p[3])
+    n = -n          # output winding is reversed (see battle.to_model)
+    ln = np.linalg.norm(n)
+    return n / ln if ln > 1e-9 else None
+
+
+def _separated(a, b, eps):
+    """True if convex 2D polygons a and b don't overlap by more than eps (separating axes)."""
+    for poly in (a, b):
+        k = len(poly)
+        for i in range(k):
+            e = poly[(i + 1) % k] - poly[i]
+            ax = np.array([-e[1], e[0]])
+            ln = np.hypot(*ax)
+            if ln < 1e-9:
+                continue
+            ax /= ln
+            pa, pb = a @ ax, b @ ax
+            if pa.max() <= pb.min() + eps or pb.max() <= pa.min() + eps:
+                return True
+    return False
+
+
+def decal_layers(polys, eps=1.0):
+    """Polygons lying in the same plane as others and overlapping them (decals, shadows,
+    patches over a floor) z-fight once the PS1's draw order is gone. Returns a layer per
+    polygon: 0 for most, n for one lying over n-1 others; the bigger polygon of a pair is
+    the one underneath."""
+    layers = [0] * len(polys)
+    info = []
+    for i, p in enumerate(polys):
+        n = _poly_normal(p)
+        if n is None:
+            info.append(None)
+            continue
+        info.append((n, float(n @ p.mean(0))))
+    groups = {}
+    for i, it in enumerate(info):
+        if it is None:
+            continue
+        n, d = it
+        groups.setdefault((tuple(np.round(n * 50).astype(int)), int(round(d / 2.0))), []).append(i)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        n = info[members[0]][0]
+        drop = int(np.argmax(np.abs(n)))
+        keep = [a for a in range(3) if a != drop]
+        p2 = [polys[i][:, keep] for i in members]
+        # order corners around each polygon (quads are stored in Z order)
+        p2 = [q if len(q) == 3 else q[[0, 1, 3, 2]] for q in p2]
+        lo = np.array([q.min(0) for q in p2])
+        hi = np.array([q.max(0) for q in p2])
+        over = (lo[:, None, 0] < hi[None, :, 0] - eps) & (lo[None, :, 0] < hi[:, None, 0] - eps) & \
+               (lo[:, None, 1] < hi[None, :, 1] - eps) & (lo[None, :, 1] < hi[:, None, 1] - eps)
+        area = []
+        for q in p2:
+            x, y = q[:, 0], q[:, 1]
+            area.append(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+        order = sorted(range(len(members)), key=lambda k: -area[k])
+        for pos, a in enumerate(order):
+            for b in order[:pos]:
+                if over[a, b] and not _separated(p2[a], p2[b], eps):
+                    layers[members[a]] = max(layers[members[a]], layers[members[b]] + 1)
+    return layers
+
+
+def build_model(name, st, scale=1.0 / UNITS_PER_METRE, decal_offset=4.0):
+    """A static export.Model: one object per stage model, grouped ground/objects/sky.
+    Overlapping coplanar polygons are lifted decal_offset units (~4 mm) per layer along
+    their normal, so they don't z-fight."""
     from battle import TextureSet
     tex = TextureSet([st.tim])
     materials, mat_of = [], {}
-    meshes = []
+    records = []                    # (object name, corner positions, uv, material, colour)
     for g, models in enumerate(st.groups):
         for k, (verts, polys) in enumerate(models):
-            world = verts * scale
-            prims = {}
+            oname = f"{GROUP_NAMES[g]}_{k:02d}"
             for idx, uvs, clut, tp, _hide, rgb, flags in polys:
                 m, uv = tex.locate(tp, clut, uvs)
                 blend = (tp >> 5) & 3 if flags & 2 else None
@@ -105,25 +177,32 @@ def build_model(name, st, scale=1.0 / UNITS_PER_METRE):
                     materials.append(dict(rgba=tex.images[m], suffix=BLEND_NAMES.get(blend, ""),
                                           blend="mask" if blend is None else "add",
                                           image=mat_of.get((m, None), len(materials))))
-                mi = mat_of.get(key, -1)
-                pr = prims.setdefault(mi, dict(pos=[], uv=[], col=[]))
                 col = np.minimum(np.array(rgb, float) / 128.0, 1.0)
-                tris = [(0, 1, 2)] if len(idx) == 3 else [(0, 1, 2), (1, 3, 2)]
-                for tri in tris:
-                    for c in (tri[0], tri[2], tri[1]):     # see battle.to_model: winding
-                        pr["pos"].append(world[idx[c]])
-                        pr["uv"].append(uv[c])
-                        pr["col"].append(np.append(col, 1.0))
-            mesh = []
-            for mi in sorted(prims):
-                pr = prims[mi]
-                pos = np.array(pr["pos"], np.float32)
-                tris = np.arange(len(pos), dtype=np.uint32).reshape(-1, 3)
-                mesh.append(dict(material=mi, pos=pos, uv=np.array(pr["uv"], np.float32),
-                                 col=np.array(pr["col"], np.float32), tris=tris,
-                                 nrm=export.smooth_normals(pos, tris)))
-            if mesh:
-                meshes.append((f"{GROUP_NAMES[g]}_{k:02d}", mesh))
+                records.append((oname, verts[list(idx)].astype(float), uv, mat_of.get(key, -1), col))
+    layers = decal_layers([r[1] for r in records]) if decal_offset else [0] * len(records)
+    objects = {}
+    for (oname, p, uv, mi, col), layer in zip(records, layers):
+        if layer:
+            p = p + _poly_normal(p) * decal_offset * layer
+        world = p * scale
+        pr = objects.setdefault(oname, {}).setdefault(mi, dict(pos=[], uv=[], col=[]))
+        tris = [(0, 1, 2)] if len(p) == 3 else [(0, 1, 2), (1, 3, 2)]
+        for tri in tris:
+            for c in (tri[0], tri[2], tri[1]):     # see battle.to_model: winding
+                pr["pos"].append(world[c])
+                pr["uv"].append(uv[c])
+                pr["col"].append(np.append(col, 1.0))
+    meshes = []
+    for oname, prims in objects.items():
+        mesh = []
+        for mi in sorted(prims):
+            pr = prims[mi]
+            pos = np.array(pr["pos"], np.float32)
+            tris = np.arange(len(pos), dtype=np.uint32).reshape(-1, 3)
+            mesh.append(dict(material=mi, pos=pos, uv=np.array(pr["uv"], np.float32),
+                             col=np.array(pr["col"], np.float32), tris=tris,
+                             nrm=export.smooth_normals(pos, tris)))
+        meshes.append((oname, mesh))
     # the first material using an image owns its PNG
     for i, m in enumerate(materials):
         if m["image"] >= len(materials) or m["image"] > i:
@@ -131,4 +210,5 @@ def build_model(name, st, scale=1.0 / UNITS_PER_METRE):
     m = export.Model(name)
     m.meshes = meshes
     m.materials = materials
+    m.extras = dict(decal_polygons=int(sum(1 for x in layers if x)))
     return m
