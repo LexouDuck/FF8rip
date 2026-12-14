@@ -57,14 +57,18 @@ def model_key(fm):
     return h.hexdigest()
 
 
+SLOT_NAMES = ("stand", "walk", "run")
+
+
 class Collected:
-    def __init__(self, fm, name):
+    def __init__(self, fm, name, named_slots=False):
         self.fm = fm
+        self.named_slots = named_slots
         self.names = collections.Counter()
         if name:
             self.names[name] += 1
         self.anims = collections.OrderedDict()
-        self.first = collections.Counter()     # anim key -> times it was a map's first
+        self.slots = collections.defaultdict(collections.Counter)   # anim key -> slot counts
         self.places = set()
         self.discs = set()
 
@@ -73,17 +77,38 @@ class Collected:
             if a is not None and a[1].shape[1] == self.fm.bone_count:
                 k = anim_key(a)
                 self.anims.setdefault(k, a)
-                if i == 0:
-                    self.first[k] += 1
+                self.slots[k][i] += 1
 
-    def ordered_anims(self):
-        """All distinct animations, the one maps most often list first (the idle stance,
-        used as the bind pose) at the front."""
-        anims = list(self.anims.items())
-        if self.first:
-            best = self.first.most_common(1)[0][0]
-            anims.sort(key=lambda kv: kv[0] != best)
-        return [a for _k, a in anims]
+    def named_anims(self):
+        """[(clip name, animation)]: the .mch rest pose as "_default" (if any), then every
+        distinct animation. The field engine's base animations are slots 0, 1, 2 (stand,
+        walk, run): the animation most often in each of those slots comes first, named
+        so; the others are numbered in the order they were found."""
+        out = []
+        if getattr(self.fm, "rest", None) is not None:
+            out.append(("_default", self.fm.rest))
+        taken = set()
+        for slot, label in enumerate(SLOT_NAMES if self.named_slots else ()):
+            best = max((k for k in self.anims if k not in taken and self.slots[k][slot]),
+                       key=lambda k: self.slots[k][slot], default=None)
+            if best is not None:
+                taken.add(best)
+                out.append((f"anim_{slot:02d}_{label}", self.anims[best]))
+        n = len(out) - (1 if out and out[0][0] == "_default" else 0)
+        for k, a in self.anims.items():
+            if k not in taken:
+                out.append((f"anim_{n:02d}", a))
+                n += 1
+        return out
+
+    def bind_frame(self):
+        """The first frame of the stand animation, else of the first one, else the rest pose."""
+        named = [a for nm, a in self.named_anims() if nm != "_default"]
+        if named:
+            return (named[0][0][:1], named[0][1][:1])
+        if getattr(self.fm, "rest", None) is not None:
+            return self.fm.rest
+        return None
 
     def skeleton_key(self):
         return (tuple(self.fm.parents), self.fm.bone_count)
@@ -94,20 +119,22 @@ class Collected:
 
 
 def bind_frames(collected):
-    """For models seen without any animation: the first frame of the bind animation of a
-    model with the same bone hierarchy, else of any model (rotations only), so they're
-    exported standing rather than in the all-zero pose (lying along the floor)."""
+    """The bind pose of every model: its stand animation's first frame, or its rest pose;
+    for models with neither, the bind frame of a model with the same bone hierarchy, else
+    of any model (rotations only), so they're exported standing rather than in the
+    all-zero pose (lying along the floor)."""
     by_skel, any_frame = {}, None
     for c in collected:
-        anims = c.ordered_anims()
-        if anims:
-            frame = (anims[0][0][:1], anims[0][1][:1])
+        if c.anims:
+            frame = c.bind_frame()
             by_skel.setdefault(c.skeleton_key(), frame)
             if any_frame is None:
                 any_frame = frame
     out = {}
     for c in collected:
-        if c.anims:
+        own = c.bind_frame()
+        if own is not None:
+            out[id(c)] = own
             continue
         f = by_skel.get(c.skeleton_key())
         if f is None and any_frame is not None:
@@ -143,7 +170,7 @@ def collect(imgs, log):
             key = code
             if key in mains and model_key(mains[key].fm) != model_key(fm):
                 key = f"{code}@{model_key(fm)[:6]}"
-            c = mains.setdefault(key, Collected(fm, code))
+            c = mains.setdefault(key, Collected(fm, code, named_slots=True))
             c.discs.add(img.disc)
             by_index[i] = c
         n_maps = 0

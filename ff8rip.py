@@ -185,8 +185,7 @@ class Ripper:
             name = names.field_main_name(code)
             base = self.folder("field", name)
             info = dict(code=key, name=name, discs=_discs(c.discs), maps=len(c.places))
-            self.run(lambda: self.write("field", base, field.build_model(
-                base, c.fm, c.ordered_anims(), bind=binds.get(id(c))), info), key)
+            self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), key)
         counts = collections.Counter(c.name for c in npcs.values())
         for key, c in npcs.items():
             name = c.name or f"model_{key[:6]}"
@@ -194,8 +193,7 @@ class Ripper:
                 name = f"{c.name}_{key[:6]}"
             base = self.folder("field", name)
             info = dict(code=c.name or "", name=name, discs=_discs(c.discs), maps=len(c.places))
-            self.run(lambda: self.write("field", base, field.build_model(
-                base, c.fm, c.ordered_anims(), bind=binds.get(id(c))), info), name)
+            self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), name)
         log(f"  field: {len(mains)} main characters, {len(npcs)} other models")
 
     def run(self, fn, what):
@@ -205,6 +203,12 @@ class Ripper:
             self.errors += 1
             log(f"  {what}: FAILED")
             traceback.print_exc()
+
+
+def _field_model(base, c, binds):
+    named = c.named_anims()
+    return field.build_model(base, c.fm, [a for _n, a in named], bind=binds.get(id(c)),
+                             names=[n for n, _a in named])
 
 
 def _discs(discs):

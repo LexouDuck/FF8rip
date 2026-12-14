@@ -284,11 +284,13 @@ G = np.diag([1.0, -1.0, -1.0])
 
 
 def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_PER_METRE,
-             pos_scale=POS_SCALE, fps=FPS, rot_order="yxz", axes=G, pos_axes=None, bind=None):
+             pos_scale=POS_SCALE, fps=FPS, rot_order="yxz", axes=G, pos_axes=None, bind=None,
+             anim_names=None):
     """export.Model; bind pose = first frame of the first animation.
     polys: (vertex indices, uv (n,2), material); anims: list of (pos (F,R,3), rot (F,B,3))
     or None. axes: proper rotation from the file's space to output space (Y up, facing
-    +Z). bind: a (pos, rot) frame to use as the bind pose instead of the first animation's."""
+    +Z). bind: a (pos, rot) frame to use as the bind pose instead of the first animation's.
+    anim_names: a clip name per animation (default anim_NN)."""
     m = export.Model(name)
     G_Q = export.mat_to_quat(axes)
     nb = skel.count
@@ -332,7 +334,8 @@ def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_
         for f in range(1, F):        # keep quaternions continuous for interpolation
             flip = np.sum(q[f] * q[f - 1], axis=-1) < 0
             q[f][flip] *= -1
-        m.anims.append(dict(name=f"anim_{i:02d}", fps=fps, t=t, q=q))
+        aname = anim_names[i] if anim_names and i < len(anim_names) else f"anim_{i:02d}"
+        m.anims.append(dict(name=aname, fps=fps, t=t, q=q))
 
     # ---- mesh in the bind pose
     verts = np.asarray(verts, float).reshape(-1, 3)
@@ -403,7 +406,17 @@ def monster_name(sec7):
     return decode(sec7[:24])
 
 
-def build_model(name, parts, scale=1.0 / UNITS_PER_METRE):
+# The few animations whose role is the same in every file (the battle engine plays them
+# by number): a party member's idle, low-HP kneel and KO; a monster's idle.
+PARTY_ANIMS = {0: "idle", 1: "low_hp", 2: "ko"}
+MONSTER_ANIMS = {0: "idle"}
+
+
+def clip_names(count, labels):
+    return [f"anim_{i:02d}_{labels[i]}" if i in labels else f"anim_{i:02d}" for i in range(count)]
+
+
+def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None):
     """One skinned export.Model from BattleFiles that share a timeline: a monster alone, or
     a party body plus a weapon. Each part with a skeleton adds its bones (its root becomes
     another root of the model); a part without one uses the bones of the part before it.
@@ -443,7 +456,11 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE):
             polys.append((tuple(i + vo for i in idx), uv, mat + mo if mat >= 0 else -1))
         images.extend(part.textures.images)
     skel.count = len(skel.parents)
-    return to_model(name, skel, verts, vbones, polys, images, anims or [], scale)
+    if labels is None:
+        labels = MONSTER_ANIMS if parts and parts[0].name is not None else PARTY_ANIMS
+    anims = anims or []
+    return to_model(name, skel, verts, vbones, polys, images, anims, scale,
+                    anim_names=clip_names(len(anims), labels))
 
 
 def skeleton_only(bf):

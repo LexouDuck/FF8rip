@@ -23,10 +23,12 @@ Model (offsets relative to the model's start):
   face (64 bytes):   u8 GPU opcode (0x25 triangle, 0x2D quad)..., u16 vertex[4] at 12,
                      normals at 20, colours at 28, u8 uv[4][2] at 44, u16 texture at 54
   skin group (8):    u16 first vertex, u16 count, u16 bone (1-based), u16 pad
-  animations:        u16 count; each: u16 frames, u16 bones; per frame: s16 x, y, z
-                     root offset, then 4 bytes per bone: three 10-bit angles
-                     (b0 | (b3 & 3) << 8 = z, b1 | (b3 & 0xC) << 6 = x,
-                     b2 | (b3 & 0x30) << 4 = y), in 1/1024 turns
+  animations:        u16 count; each: u16 frames, u16 bones; per frame: s16 root
+                     offset (two horizontal, then height), then 4 bytes per bone: three
+                     10-bit angles (b0 | (b3 & 3) << 8, b1 | (b3 & 0xC) << 6,
+                     b2 | (b3 & 0x30) << 4) in 1/1024 turns, about X, Y, Z.
+                     In .mch files this section holds one frame, the rest pose (a
+                     T-pose), with s16 angles in 1/4096 turns instead.
 """
 import struct
 
@@ -71,7 +73,7 @@ def tim_list(data, base=0):
 # --------------------------------------------------------------------------- model
 
 class FieldModel:
-    def __init__(self, data, model_off, tims):
+    def __init__(self, data, model_off, tims, wide_anims=False):
         hdr = struct.unpack_from("<7I2H8I", data, model_off)
         (nb, nv, _ta, nf, _u1, ngroups, _u2, ntri, nquad,
          o_bones, o_verts, _o_ta, o_faces, _o_u1, o_groups, o_anims, _o_u2) = hdr
@@ -101,15 +103,17 @@ class FieldModel:
             if any(i >= nv for i in idx[:n]):
                 continue
             self.faces.append((idx[:n], uv[:n], tex))
-        self.anims = read_animations(data, M + o_anims, nb) if o_anims else []
+        self.anims = read_animations(data, M + o_anims, nb, wide_anims) if o_anims else []
 
     @property
     def bone_count(self):
         return len(self.parents)
 
 
-def read_animations(data, p, nbones):
-    """List of (pos (F,1,3), rot (F,B,3)) in raw units (rotations as 1/4096 turns)."""
+def read_animations(data, p, nbones, wide=False):
+    """List of (pos (F,1,3), rot (F,B,3)) in raw units (rotations as 1/4096 turns).
+    Rotations are packed in 4 bytes per bone (three 10-bit angles), or with wide (the
+    rest pose inside .mch files) stored as three s16 (6 bytes per bone)."""
     if p + 2 > len(data):
         return []
     n = struct.unpack_from("<H", data, p)[0]
@@ -120,13 +124,18 @@ def read_animations(data, p, nbones):
             break
         frames, bones = struct.unpack_from("<2H", data, p)
         p += 4
-        if bones != nbones or frames == 0 or p + frames * (6 + 4 * bones) > len(data):
+        per_bone = 6 if wide else 4
+        if bones != nbones or frames == 0 or p + frames * (6 + per_bone * bones) > len(data):
             break
         pos = np.zeros((frames, 1, 3))
         rot = np.zeros((frames, bones, 3))
         for f in range(frames):
             pos[f, 0] = struct.unpack_from("<3h", data, p)
             p += 6
+            if wide:
+                rot[f] = np.frombuffer(data, np.int16, 3 * bones, p).reshape(bones, 3)
+                p += 6 * bones
+                continue
             raw = np.frombuffer(data, np.uint8, 4 * bones, p).reshape(bones, 4).astype(np.int64)
             p += 4 * bones
             a = raw[:, 0] | ((raw[:, 3] & 3) << 8)
@@ -138,10 +147,14 @@ def read_animations(data, p, nbones):
 
 
 def load_mch(data):
-    """(FieldModel, TIMs) of a main_chr .mch file."""
+    """FieldModel of a main_chr .mch file. Its own animation section holds a single
+    frame: the model's rest pose (a T-pose), with 16-bit angles."""
     tims, p = tim_list(data, 0)
     model_off = struct.unpack_from("<I", data, p)[0]
-    return FieldModel(data, model_off, tims)
+    fm = FieldModel(data, model_off, tims, wide_anims=True)
+    fm.rest = fm.anims[0] if fm.anims and len(fm.anims[0][1]) >= 1 else None
+    fm.anims = []
+    return fm
 
 
 # --------------------------------------------------------------------------- archives
@@ -209,9 +222,9 @@ def load_npc(data, e):
 
 # --------------------------------------------------------------------------- export
 
-def build_model(name, fm, anims=None, scale=1.0 / UNITS_PER_METRE, bind=None):
-    """export.Model of a FieldModel with its own or the given animations; bind: a frame
-    for the bind pose when there are no animations."""
+def build_model(name, fm, anims=None, scale=1.0 / UNITS_PER_METRE, bind=None, names=None):
+    """export.Model of a FieldModel with its own or the given animations (and their clip
+    names); bind: a frame for the bind pose (default: the first animation's first)."""
     skel = battle.Skeleton.__new__(battle.Skeleton)
     skel.parents, skel.lengths, skel.count = fm.parents, fm.lengths, fm.bone_count
     skel.rest = [(0, 0, 0)] * fm.bone_count
@@ -230,4 +243,4 @@ def build_model(name, fm, anims=None, scale=1.0 / UNITS_PER_METRE, bind=None):
     anims = fm.anims if anims is None else anims
     return battle.to_model(name, skel, fm.verts, fm.vbones, polys, images, anims, scale,
                            pos_scale=POS_SCALE, fps=FPS, rot_order="xyz", axes=AXES, pos_axes=POS_AXES,
-                           bind=bind if not anims else None)
+                           bind=bind, anim_names=names)
