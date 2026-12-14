@@ -61,3 +61,26 @@ def party(img, log):
 
 def digest(data):
     return hashlib.sha1(data).hexdigest()[:12]
+
+
+STAGE_FIRST, STAGE_COUNT = 1, 163
+
+
+def stages(img, log):
+    """Yield (code, Stage, raw bytes) for every battle stage on this disc."""
+    import stage
+    table = img.battle_table()
+    if not table:
+        return
+    ents = table["entries"]
+    for k in range(STAGE_COUNT):
+        code = f"a0stg{k:03d}"
+        try:
+            data = _read(img, ents, STAGE_FIRST + k)
+            if data is None:
+                continue
+            st = stage.Stage(data)
+        except READ_ERRORS + (stage.FormatError,) as e:
+            log(f"  {code}: skipped ({e})")
+            continue
+        yield code, st, data

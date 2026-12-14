@@ -128,7 +128,9 @@ class Model:
         return f"mat{m:02d}{suffix}"
 
     def texture_file(self, m):
-        return f"{self.name}_tex{m:02d}.png"
+        """PNG of material m; materials can share one (key "image": the material whose
+        picture they use)."""
+        return f"{self.name}_tex{self.materials[m].get('image', m):02d}.png"
 
     def used_materials(self):
         return sorted({p["material"] for _n, prims in self.meshes for p in prims})
@@ -164,7 +166,8 @@ def write_textures(folder, model):
         if fn in written:
             continue
         written.add(fn)
-        Image.fromarray(model.materials[m]["rgba"], "RGBA").save(os.path.join(folder, fn))
+        src = model.materials[m].get("image", m)
+        Image.fromarray(model.materials[src]["rgba"], "RGBA").save(os.path.join(folder, fn))
     return used
 
 
@@ -242,14 +245,17 @@ def write_gltf(folder, model):
                           inverseBindMatrices=buf.accessor(ibm.reshape(nb, 16), 5126, "MAT4"),
                           skeleton=0))
 
-    images, gl_textures, materials, mat_index = [], [], [], {}
+    images, gl_textures, materials, mat_index, tex_of = [], [], [], {}, {}
     for m in model.used_materials():
         if m >= 0:
-            images.append(dict(name=f"{name}_tex{m:02d}", uri=model.texture_file(m)))
-            gl_textures.append(dict(sampler=0, source=len(images) - 1))
+            uri = model.texture_file(m)
+            if uri not in tex_of:
+                images.append(dict(name=uri[:-4], uri=uri))
+                gl_textures.append(dict(sampler=0, source=len(images) - 1))
+                tex_of[uri] = len(gl_textures) - 1
         mat = _gl_material(model, m)
         if m >= 0:
-            mat["pbrMetallicRoughness"]["baseColorTexture"] = dict(index=len(gl_textures) - 1)
+            mat["pbrMetallicRoughness"]["baseColorTexture"] = dict(index=tex_of[uri])
         materials.append(mat)
         mat_index[m] = len(materials) - 1
 
@@ -403,7 +409,7 @@ def write_dae(folder, model):
     X.append("<library_images>")
     for m in mats_used:
         if m >= 0:
-            X.append(f'<image id="{name}_img{m:02d}" name="{name}_tex{m:02d}">'
+            X.append(f'<image id="{name}_img{m:02d}" name="{escape(model.texture_file(m)[:-4])}">'
                      f'<init_from>{escape(model.texture_file(m))}</init_from></image>')
     X.append("</library_images><library_effects>")
     for m in mats_used:

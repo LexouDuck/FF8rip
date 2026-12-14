@@ -16,7 +16,8 @@ plus manifest.tsv in the output folder.
 
 Categories: monsters, party (battle body + first weapon), weapons, field (field map
 characters and objects: the main characters with every animation the maps give them,
-and every other model the maps use).
+and every other model the maps use), stages (battle scenery; the sky is its own
+object, "sky_NN").
 
 --sample writes ff8sample_discN.zip: a small, representative part of the disc for
 developing and debugging ff8rip without the full image.
@@ -41,9 +42,10 @@ import names  # noqa: E402
 import rip_battle  # noqa: E402
 import rip_field  # noqa: E402
 import field  # noqa: E402
+import stage  # noqa: E402
 
-CATEGORIES = ("monsters", "party", "weapons", "field")
-FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", field="Field")
+CATEGORIES = ("monsters", "party", "weapons", "field", "stages")
+FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", field="Field", stages="Stages")
 
 
 def log(*a, **k):
@@ -155,6 +157,23 @@ class Ripper:
                     n_weap += 1
             log(f"  party: {n_body} bodies, {n_weap} weapons")
 
+    # ---------------------------------------------------------------- stages
+
+    def stages(self, imgs):
+        found = collections.OrderedDict()
+        for img in imgs:
+            for code, st, data in rip_battle.stages(img, log):
+                d = rip_battle.digest(data)
+                if d in found:
+                    found[d][2].append(img.disc)
+                else:
+                    found[d] = (code, st, [img.disc])
+        for d, (code, st, discs) in found.items():
+            base = self.folder("stages", code)
+            self.run(lambda: self.write("stages", base, stage.build_model(base, st),
+                                        dict(code=code, name=code, discs=_discs(discs))), code)
+        log(f"  stages: {len(found)}")
+
     # ---------------------------------------------------------------- field
 
     def field(self, imgs):
@@ -226,6 +245,8 @@ def main():
         os.makedirs(args.out, exist_ok=True)
         r = Ripper(args)
         r.battle(imgs, cats)
+        if "stages" in cats:
+            r.stages(imgs)
         if "field" in cats:
             r.field(imgs)
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
