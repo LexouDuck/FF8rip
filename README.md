@@ -52,13 +52,38 @@ checksum stored in the `.ecm` is verified. `.chd` / `.pbp` images must be conver
 | `party` | `Party/` | the battle models of the party and guests (Squall, Squall in SeeD uniform, Laguna in Galbadian uniform…), each holding the character's first weapon; both animate together |
 | `weapons` | `Weapons/` | every weapon model, e.g. `Squall-Lion_Heart`, animated on its own (Zell's gloves and Kiros' katals have no bones of their own: they come with their owner's skeleton) |
 | `field` | `Field/` | field map characters: the main characters (`Squall_d000`…, one per outfit/version, file code kept) with **every distinct animation any field map gives them**, and every other model the maps use — NPCs, vehicles, props — named with their internal code (`p020`, `o007`…) |
-| `stages` | `Stages/` | battle scenery (`a0stg000`…), static, one object per piece; the sky dome is its own object (`sky_NN`), per-face shading is in vertex colours |
+| `stages` | `Stages/` | battle scenery, named after its location (`a0stg000_Balamb_Garden_Quad`…), static, one object per piece (`scenery_NN`, `ground_NN`, `objects_NN`, and the sky dome `sky_NN`) |
 
 Monsters, party members and weapons are ~1.65 m for Squall's battle stance; field models
 put Squall at 1.77 m; stages use the battle scale. Everything is Y up, metres, facing +Z.
 
 The bind pose (and the OBJ's pose) is the first frame of the idle animation. Animations
 run at the game's rates: 15 fps for battle, 30 fps for field models.
+
+### Animation clips
+
+The game doesn't name its animations; clips are numbered in the game's order, and the
+ones whose role is fixed say so:
+
+- party members and weapons: `anim_00_idle`, `anim_01_low_hp` (kneeling), `anim_02_ko`
+- monsters: `anim_00_idle`
+- field main characters: `anim_00_stand`, `anim_01_walk`, `anim_02_run` (the field
+  engine's base animations), then every other animation the field maps give them
+
+Field main characters also get `_default`: the rest pose (a T-pose) stored in their
+`.mch` file. Battle models have no stored rest pose (their skeleton's rest rotations are
+all zero, which folds the limbs into a line), so they have no `_default`.
+
+### Stage notes
+
+- Each stage polygon has a colour the PS1 multiplies its texture by (128 = unchanged):
+  baked lighting, darker in the distance or in shadow, brighter in light. It is in the
+  glTF/DAE as vertex colours (`COLOR_0`) and in the OBJ as `v x y z r g b`. Some 3D
+  applications don't apply vertex colours unless told to (in Blender, plug the "Color
+  Attribute" node into the material). Colours brighter than 128 are capped at 1.0, as
+  glTF requires.
+- Polygons lying on top of others in the same plane (floor patches, decals) are lifted
+  ~4 mm so they don't z-fight; the PS1 relied on its drawing order instead.
 
 ## Sample zips (for development)
 
@@ -83,7 +108,8 @@ like a disc, which is how it was developed and tested without uploading whole di
   character archives).
 - `stage.py`: battle stages.
 - `export.py`: glTF / COLLADA / OBJ / PNG writers.
-- `names.py`, `ff8text.py`: names of party models and weapons; FF8's text encoding.
+- `names.py`, `ff8text.py`: names of party models, weapons and battle stages (the latter
+  from OpenVIII's stage list); FF8's text encoding.
 - `tools/render.py`: a small software renderer to check output without a 3D application.
 
 Thanks to the FF8 modding community whose research this builds on: the Qhimm wiki and
