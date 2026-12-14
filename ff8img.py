@@ -22,7 +22,7 @@ import zipfile
 
 import numpy as np
 
-from psx import lzs_decompress
+from psx import looks_like_lzs, lzs_decompress
 
 SECTOR = 2048
 
@@ -113,6 +113,11 @@ class SampleSource:
         except MissingData:
             return False
 
+    def head(self, lba):
+        """The first bytes of a file the sample only indexed."""
+        h = self.info.get("heads", {}).get(str(lba))
+        return bytes.fromhex(h["head"]) if h else None
+
     def extra(self, name):
         return self.z.read(name)
 
@@ -154,7 +159,13 @@ class FF8Img:
         if s < 0 or s >= self.nsect:
             raise ValueError(f"sector {lba} is outside {self.label}")
         n = (size + SECTOR - 1) // SECTOR
-        return self.src.read_sectors(lba, n)[:size]
+        try:
+            return self.src.read_sectors(lba, n)[:size]
+        except MissingData:
+            head = self.src.head(lba) if hasattr(self.src, "head") else None
+            if head is not None and size <= len(head):
+                return head[:size]
+            raise
 
     def read_head(self, offset, size):
         """Bytes at an offset from the start of the IMG."""
@@ -169,16 +180,19 @@ class FF8Img:
 
     # ---------------------------------------------------------------- tables
 
-    def entries(self, data, offset, limit=None):
-        """(lba, size) pairs from offset until one is invalid."""
+    def entries(self, data, offset, limit=None, gaps=False):
+        """(lba, size) pairs from offset until one is invalid. With gaps, entries of size 0
+        (files missing from this disc) are kept as (lba, 0)."""
         out = []
         p = offset
         while p + 8 <= len(data) and (limit is None or len(out) < limit):
             lba, size = struct.unpack_from("<II", data, p)
-            if not self.valid(lba, size):
+            if not self.valid(lba, size) and not (gaps and size == 0 and self.valid(lba, 1)):
                 break
             out.append((lba, size))
             p += 8
+        while gaps and out and out[-1][1] == 0:
+            out.pop()
         return out
 
     def _guess_lba(self):
@@ -238,6 +252,66 @@ class FF8Img:
                 out.append(((par + 2 * a) * 4, ents))
                 i += 1
         out.sort()
+        return out
+
+    def battle_table(self):
+        """The battle file list (in BATTLE.OVL, a root file): scene.out, then the stages,
+        monsters, party bodies, weapons, magic/summon files and their overlays, in a fixed
+        order. Entries of size 0 are files missing from this disc. Found as the table in a
+        root file whose files are mostly FF8 battle model files (11 sections)."""
+        if "battle" in self._cache:
+            return self._cache["battle"]
+        best = (0, None, None, [])
+        for i, (lba, size) in enumerate(self.root):
+            if size > 4 << 20:
+                continue
+            try:
+                data = self.root_file(i)
+            except MissingData:
+                continue
+            for off, run in self.scan_tables(data, min_len=100):
+                # the run may have started after gaps; walk back over gap entries
+                start = off
+                while start >= 8:
+                    lba0, size0 = struct.unpack_from("<II", data, start - 8)
+                    if size0 == 0 and self.valid(lba0, 1) or self.valid(lba0, size0):
+                        start -= 8
+                    else:
+                        break
+                ents = self.entries(data, start, gaps=True)
+                score = 0
+                for lba, size in ents[:400]:
+                    if size >= 64:
+                        try:
+                            if section_header(self.read(lba, 64)) == 11:
+                                score += 1
+                        except MissingData:
+                            pass
+                if score > best[0]:
+                    best = (score, i, start, ents)
+        out = dict(root=best[1], offset=best[2], entries=best[3]) if best[0] >= 20 else None
+        self._cache["battle"] = out
+        return out
+
+    def world_table(self):
+        """The world map file list (in WORLD.OVL, an LZS root file): wmx.obj (terrain,
+        ~30 MB, first), the other world map files after it."""
+        if "world" in self._cache:
+            return self._cache["world"]
+        out = []
+        for i, (lba, size) in enumerate(self.root):
+            try:
+                if size > 1 << 20 or not looks_like_lzs(self.read(lba, 8), size):
+                    continue
+                data = self.root_file(i, lzs=True)
+            except (MissingData, ValueError):
+                continue
+            for off, run in self.scan_tables(data, min_len=8):
+                if run[0][1] > 16 << 20 and run[0][1] == max(s for _l, s in run):
+                    out = run
+            if out:
+                break
+        self._cache["world"] = out
         return out
 
     def field_table(self):

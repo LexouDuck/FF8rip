@@ -3,44 +3,44 @@
 ripper can be developed and debugged without uploading a whole disc image.
 
 The zip holds:
-  info.json         the disc's file list, where FF8DISCn.IMG starts, every file table
-                    found (where, and its (LBA, size) entries), the first bytes of every
-                    file those tables list, and every sector that starts like a
-                    "sectioned" file (battle .dat etc.)
+  info.json         the disc's file list, where FF8DISCn.IMG starts, the root, battle,
+                    field and world map file tables, and the first bytes of every file
+                    they list
   exe/<name>        the boot executable and SYSTEM.CNF
-  img/<lba>.bin     runs of IMG sectors: the IMG's header, the small root files, all
-                    battle monsters/characters/weapons and an even spread of everything
-                    else that the tables list, up to a size budget per kind of file.
+  img/<lba>.bin     runs of IMG sectors:
+                      - the IMG's header and the small root files (overlays)
+                      - every battle model file: monsters, party, weapons, summons/magic,
+                        plus an even spread of the battle stages and magic overlays
+                      - every field character model (main_chr .mch) and an even spread of
+                        the field maps' scripts and character archives
+                      - the world map's smaller files and the start of its terrain
 """
 import json
 import os
-import math
 import struct
 import time
 import zipfile
 
-import numpy as np
-
 from ff8img import SECTOR, MissingData, section_header
-from psx import looks_like_lzs, lzs_decompress
+from psx import looks_like_lzs
 
 MB = 1 << 20
-FILE_MAX = 3 * MB // 2          # skip single files bigger than this (movies, music, ...)
-GROUP_BUDGET = 3 * MB           # per table and kind of file
-SEC11_BUDGET = 24 * MB          # battle monsters (11 sections): take them all
-FIELD_BUDGET = 8 * MB
-TOTAL_BUDGET = 90 * MB
 HEAD_BYTES = 256
+STAGES = 32          # battle stages to take (of ~160)
+OVERLAYS = 12        # magic overlays (code) to take (of ~340)
+FIELDS = 40          # field maps whose models to take (of ~300 per disc)
+FIELD_MIMS = 4       # ... and of those, how many with their background image
+FILE_MAX = 3 * MB // 2
 
 
 class Progress:
-    """Prints a status line at most a few times a second (one line per task)."""
+    """Prints a status line at most a few times a second."""
 
     def __init__(self, log):
         self.log, self.t = log, 0.0
 
-    def __call__(self, msg, force=False):
-        if self.log and (force or time.time() - self.t > 0.5):
+    def __call__(self, msg):
+        if self.log and time.time() - self.t > 0.5:
             self.t = time.time()
             self.log(f"\r  {msg}" + " " * 10, end="")
 
@@ -60,66 +60,39 @@ def signature(data):
     return "other"
 
 
-def spread(items, budget):
-    """An even spread of (key, size) items whose sizes add up to at most budget."""
-    total = sum(s for _k, s in items)
-    if total <= budget:
+def is_mch(head):
+    """Field character model: TIM offsets, 0xFFFFFFFF, model offset."""
+    if len(head) < 16:
+        return False
+    w = struct.unpack_from(f"<{min(len(head), 64) // 4}I", head, 0)
+    if 0xFFFFFFFF not in w[:12]:
+        return False
+    k = w.index(0xFFFFFFFF)
+    # the TIM offsets carry flags in their top byte
+    return k >= 1 and all(0 < x & 0xFFFFFF < 1 << 20 for x in w[:k]) and k + 1 < len(w) and 0 < w[k + 1] < 1 << 21
+
+
+def even(items, n):
+    """n items spread evenly over the list (all of them if there are fewer)."""
+    if len(items) <= n:
         return list(items)
-    k = math.ceil(total / budget)
-    out, used = [], 0
-    for it in items[::k]:
-        if used + it[1] > budget:
-            break
-        out.append(it)
-        used += it[1]
-    return out
-
-
-def scan_section_sectors(img, log):
-    """Every IMG sector that starts like a sectioned file: list of (lba, n, offsets...)."""
-    found = []
-    prog = Progress(log)
-    chunk = 4096
-    t0 = time.time()
-    for s0 in range(0, img.nsect, chunk):
-        n = min(chunk, img.nsect - s0)
-        try:
-            raw = img.src.read_sectors(img.img_lba + s0, n)
-        except MissingData:
-            continue
-        n = len(raw) // SECTOR
-        if n == 0:
-            break
-        w = np.frombuffer(raw, np.uint32, n * SECTOR // 4).reshape(n, SECTOR // 4)[:, :20].astype(np.int64)
-        cnt = w[:, 0]
-        cand = np.flatnonzero((cnt >= 1) & (cnt <= 18) & ((w[:, 1] == 4 + 4 * cnt) | (w[:, 1] == 8 + 4 * cnt)))
-        for i in cand:
-            hdr = raw[i * SECTOR:i * SECTOR + 4 + 4 * 19]
-            c = section_header(hdr)
-            if c is not None:
-                offs = list(struct.unpack_from(f"<{min(c, 18) + 1}I", hdr, 0))
-                found.append([img.img_lba + s0 + int(i)] + offs)
-        prog(f"scanning sectors: {100 * s0 // img.nsect}%")
-    prog.done(f"scanned {img.nsect} sectors: {len(found)} sectioned files ({time.time() - t0:.0f}s)")
-    return found
+    step = len(items) / n
+    return [items[int(i * step)] for i in range(n)]
 
 
 def make_sample(img, extra, out_path, log=print):
+    prog = Progress(log)
     disc = extra.get("disc")
     files = extra.get("files", {})
-    info = dict(version=1, img_name=img.label, img_lba=img.img_lba, img_size=img.size, disc=img.disc,
+    info = dict(version=2, img_name=img.label, img_lba=img.img_lba, img_size=img.size, disc=img.disc,
                 pal=img.pal, toc_offset=img.toc_offset,
                 iso_files={k: list(v) for k, v in sorted(files.items())},
                 root=[list(e) for e in img.root])
-    prog = Progress(log)
     picked = {}       # lba -> (size, reason)
 
     def pick(lba, size, why):
-        if lba not in picked or picked[lba][0] < size:
+        if size > 0 and (lba not in picked or picked[lba][0] < size):
             picked[lba] = (size, why)
-
-    def picked_bytes():
-        return sum(s for s, _w in picked.values())
 
     # ---- boot executable
     exe_blobs = {}
@@ -141,111 +114,82 @@ def make_sample(img, extra, out_path, log=print):
     log(f"  {img.label}: disc {img.disc}, {'PAL' if img.pal else 'NTSC'} layout, "
         f"IMG at sector {img.img_lba}, {len(img.root)} root files")
 
+    # ---- tables
+    prog("finding the battle file table")
+    battle = img.battle_table()
+    prog("finding the field file table")
+    field = img.field_table()
+    world = img.world_table()
+    info["battle_table"] = battle
+    info["field_table"] = [list(e) for e in field]
+    info["world_table"] = [list(e) for e in world]
+    log(f"\r  tables: {len(battle['entries']) if battle else 'NO'} battle files, {len(field)} field files, "
+        f"{len(world)} world map files" + " " * 10)
+
+    # ---- the first bytes of every listed file
+    allfiles = set(map(tuple, img.root)) | set(field) | set(world)
+    if battle:
+        allfiles |= {tuple(e) for e in battle["entries"] if e[1]}
+    heads = {}
+    for k, (lba, size) in enumerate(sorted(allfiles)):
+        try:
+            heads[lba] = img.read(lba, min(size, HEAD_BYTES))
+        except MissingData:
+            pass
+        prog(f"reading file headers: {k + 1}/{len(allfiles)}")
+    info["heads"] = {str(k): dict(size=dict(allfiles)[k], sig=signature(h), head=h.hex()) for k, h in heads.items()}
+
     # ---- the IMG's own header and the small root files
     pick(img.img_lba, 8 * SECTOR, "img header")
     for i, (lba, size) in enumerate(img.root):
-        if size <= 2 * MB:
+        h = heads.get(lba, b"")
+        if size <= MB and (i < 30 or i >= 128 or (battle and i == battle["root"])) and h[:4] != b"AKAO":
             pick(lba, size, f"root {i}")
 
-    # ---- file tables, in the EXE, root files (raw and decompressed) and the files they list
-    tables, seen = [], set()
-
-    def add_tables(where, data):
-        for off, ents in img.scan_tables(data):
-            key = tuple(ents)
-            if key in seen:
+    # ---- battle: everything but most of the stages and the overlays
+    if battle:
+        ents = battle["entries"]
+        first_mon = next((i for i, (l, s) in enumerate(ents) if s and signature(heads.get(l, b"")) == "sec11"), 0)
+        stages, overlays = [], []
+        for i, (lba, size) in enumerate(ents):
+            if not size or size > FILE_MAX:
                 continue
-            seen.add(key)
-            tables.append(dict(source=where, offset=off, entries=[list(e) for e in ents]))
+            lzs = looks_like_lzs(heads.get(lba, b""), size)
+            if lzs and i < first_mon:
+                stages.append((i, lba, size))
+            elif lzs and i > first_mon + 200:
+                overlays.append((i, lba, size))
+            else:
+                pick(lba, size, f"battle {i}")
+        for i, lba, size in even(stages, STAGES):
+            pick(lba, size, f"battle {i} stage")
+        for i, lba, size in even(overlays, OVERLAYS):
+            pick(lba, size, f"battle {i} overlay")
 
-    for name, blob in exe_blobs.items():
-        add_tables(f"exe:{name}", blob)
-    for i, (lba, size) in enumerate(img.root):
-        if size > 8 * MB:
-            continue
-        data = img.read(lba, size)
-        add_tables(f"root:{i}", data)
-        if looks_like_lzs(data, size):
-            try:
-                dec = lzs_decompress(data)
-                add_tables(f"root:{i}:lzs", dec)
-            except Exception:
-                pass
-        prog(f"looking for file tables: root file {i + 1}/{len(img.root)}")
-    first_level = list(tables)
-    listed = sorted({(e[0], e[1]) for t in first_level for e in t["entries"]})
-    for k, (lba, size) in enumerate(listed):
-        if size <= MB:
-            try:
-                add_tables(f"file:{lba}", img.read(lba, size))
-            except MissingData:
-                pass
-        prog(f"looking for file tables: listed file {k + 1}/{len(listed)}")
-    prog.done(f"found {len(tables)} file tables")
-    info["tables"] = tables
-    field = img.field_table()
-    info["field_table"] = [list(e) for e in field]
+    # ---- field: all main character models, an even spread of maps
+    n_mch = 0
+    while n_mch < len(field) and (field[n_mch][1] < 64 or is_mch(heads.get(field[n_mch][0], b""))):
+        n_mch += 1
+    for i, (lba, size) in enumerate(field[:n_mch]):
+        pick(lba, size, f"field {i} mch")
+    triples = [(i, field[i:i + 3]) for i in range(n_mch, len(field) - 2, 3)]
+    chosen = even(triples, FIELDS)
+    with_mim = {t[0] for t in even(chosen, FIELD_MIMS)}
+    for i, tri in chosen:
+        for k, (lba, size) in enumerate(tri):
+            if size <= FILE_MAX and (k > 0 or i in with_mim):
+                pick(lba, size, f"field {i + k}")
 
-    # ---- the first bytes of every listed file
-    allfiles = sorted({(e[0], e[1]) for t in tables for e in t["entries"]} | set(map(tuple, field)))
-    heads = {}
-    for k, (lba, size) in enumerate(allfiles):
-        try:
-            h = img.read(lba, min(size, HEAD_BYTES))
-        except MissingData:
-            continue
-        heads[lba] = dict(size=size, sig=signature(h), head=h.hex())
-        prog(f"reading file headers: {k + 1}/{len(allfiles)}")
-    prog.done(f"read the headers of {len(heads)} files")
-    info["heads"] = {str(k): v for k, v in heads.items()}
+    # ---- world map: the small files, the start of the big ones
+    for i, (lba, size) in enumerate(world):
+        pick(lba, min(size, 2 * MB), f"world {i}")
 
-    # ---- sectioned files anywhere in the IMG (in case some table wasn't found)
-    info["sectioned"] = scan_section_sectors(img, log)
-
-    # ---- pick files: per table, per kind, an even spread within a budget
-    sec11_from_tables = 0
-    for t in sorted(tables, key=lambda t: -len(t["entries"])):
-        groups = {}
-        for lba, size in t["entries"]:
-            if size > FILE_MAX or lba not in heads:
-                continue
-            groups.setdefault(heads[lba]["sig"], []).append((lba, size))
-        for sig, items in groups.items():
-            if sig == "akao":
-                continue                       # sound
-            budget = SEC11_BUDGET if sig == "sec11" else GROUP_BUDGET
-            if sig == "sec11":
-                sec11_from_tables += len(items)
-            for lba, size in spread(items, budget):
-                pick(lba, size, f"table {t['source']}@{t['offset']} {sig}")
-    if field:
-        items = [(lba, size) for lba, size in field if size <= FILE_MAX]
-        for lba, size in spread(items, FIELD_BUDGET):
-            pick(lba, size, "field")
-    if sec11_from_tables < 50:
-        # no battle table found: take the sector-scan hits with 11 sections
-        hits = sorted(h for h in info["sectioned"] if h[1] == 11)
-        all_starts = sorted(h[0] for h in info["sectioned"])
-        items = []
-        for h in hits:
-            nxt = next((s for s in all_starts if s > h[0]), h[0] + 256)
-            items.append((h[0], min((nxt - h[0]) * SECTOR, FILE_MAX)))
-        for lba, size in spread(items, SEC11_BUDGET):
-            pick(lba, size, "scan sec11")
-
-    # ---- trim to the total budget (root files and header first, then smaller groups)
-    order = sorted(picked.items(), key=lambda kv: (not kv[1][1].startswith(("img", "root")), kv[0]))
-    kept, total = {}, 0
-    for lba, (size, why) in order:
-        if total + size > TOTAL_BUDGET and not why.startswith(("img", "root")):
-            continue
-        kept[lba] = (size, why)
-        total += size
-    info["picked"] = {str(k): v for k, v in sorted(kept.items())}
+    total = sum(s for s, _w in picked.values())
+    info["picked"] = {str(k): v for k, v in sorted(picked.items())}
 
     # ---- merge into sector runs and write
     runs = []
-    for lba, (size, _w) in sorted(kept.items()):
+    for lba, (size, _w) in sorted(picked.items()):
         end = lba + (size + SECTOR - 1) // SECTOR
         if runs and lba <= runs[-1][1]:
             runs[-1][1] = max(runs[-1][1], end)
