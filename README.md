@@ -78,10 +78,12 @@ all zero, which folds the limbs into a line), so they have no `_default`.
 
 - Each stage polygon has a colour the PS1 multiplies its texture by (128 = unchanged):
   baked lighting, darker in the distance or in shadow, brighter in light. It is in the
-  glTF/DAE as vertex colours (`COLOR_0`) and in the OBJ as `v x y z r g b`. Some 3D
-  applications don't apply vertex colours unless told to (in Blender, plug the "Color
-  Attribute" node into the material). Colours brighter than 128 are capped at 1.0, as
-  glTF requires.
+  glTF/DAE as vertex colours (`COLOR_0`) and in the OBJ as `v x y z r g b`; Blender's
+  glTF importer applies them. A quarter of all stage polygons are brighter than 128 (up
+  to 255, twice as bright), which glTF can't store (values above 1.0 fail validation),
+  so `COLOR_0` is capped at 1.0 and a second set, `COLOR_1`, has the colours at half
+  scale, uncapped: texture x `COLOR_1` x 2 is what the PS1 shows. In Blender, run
+  `tools/blender_psx_colors.py` after importing a stage to rewire its materials that way.
 - Polygons lying on top of others in the same plane (floor patches, decals) are lifted
   ~4 mm so they don't z-fight; the PS1 relied on its drawing order instead.
 
@@ -111,6 +113,7 @@ like a disc, which is how it was developed and tested without uploading whole di
 - `names.py`, `ff8text.py`: names of party models, weapons and battle stages (the latter
   from OpenVIII's stage list); FF8's text encoding.
 - `tools/render.py`: a small software renderer to check output without a 3D application.
+- `tools/blender_psx_colors.py`: Blender helper for stage colours (see above).
 
 Thanks to the FF8 modding community whose research this builds on: the Qhimm wiki and
 FF8 Modding Wiki, OpenVIII, Deling (myst6re), the ff8_mch Blender add-on, and the FF8

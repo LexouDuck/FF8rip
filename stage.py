@@ -160,7 +160,11 @@ def decal_layers(polys, eps=1.0):
 def build_model(name, st, scale=1.0 / UNITS_PER_METRE, decal_offset=4.0):
     """A static export.Model: one object per stage model, grouped ground/objects/sky.
     Overlapping coplanar polygons are lifted decal_offset units (~4 mm) per layer along
-    their normal, so they don't z-fight."""
+    their normal, so they don't z-fight.
+
+    Each polygon's colour multiplies its texture (x colour / 128, so up to ~2x brighter).
+    COLOR_0 has it capped at 1.0 (glTF requires 0..1); COLOR_1 has it at half scale,
+    uncapped: texture x COLOR_1 x 2 is what the PS1 shows."""
     from battle import TextureSet
     tex = TextureSet([st.tim])
     materials, mat_of = [], {}
@@ -177,7 +181,7 @@ def build_model(name, st, scale=1.0 / UNITS_PER_METRE, decal_offset=4.0):
                     materials.append(dict(rgba=tex.images[m], suffix=BLEND_NAMES.get(blend, ""),
                                           blend="mask" if blend is None else "add",
                                           image=mat_of.get((m, None), len(materials))))
-                col = np.minimum(np.array(rgb, float) / 128.0, 1.0)
+                col = np.array(rgb, float) / 128.0          # PS1: texel * colour / 128
                 records.append((oname, verts[list(idx)].astype(float), uv, mat_of.get(key, -1), col))
     layers = decal_layers([r[1] for r in records]) if decal_offset else [0] * len(records)
     objects = {}
@@ -185,13 +189,14 @@ def build_model(name, st, scale=1.0 / UNITS_PER_METRE, decal_offset=4.0):
         if layer:
             p = p + _poly_normal(p) * decal_offset * layer
         world = p * scale
-        pr = objects.setdefault(oname, {}).setdefault(mi, dict(pos=[], uv=[], col=[]))
+        pr = objects.setdefault(oname, {}).setdefault(mi, dict(pos=[], uv=[], col=[], half=[]))
         tris = [(0, 1, 2)] if len(p) == 3 else [(0, 1, 2), (1, 3, 2)]
         for tri in tris:
             for c in (tri[0], tri[2], tri[1]):     # see battle.to_model: winding
                 pr["pos"].append(world[c])
                 pr["uv"].append(uv[c])
-                pr["col"].append(np.append(col, 1.0))
+                pr["col"].append(np.append(np.minimum(col, 1.0), 1.0))
+                pr["half"].append(np.append(col / 2, 1.0))
     meshes = []
     for oname, prims in objects.items():
         mesh = []
@@ -200,7 +205,8 @@ def build_model(name, st, scale=1.0 / UNITS_PER_METRE, decal_offset=4.0):
             pos = np.array(pr["pos"], np.float32)
             tris = np.arange(len(pos), dtype=np.uint32).reshape(-1, 3)
             mesh.append(dict(material=mi, pos=pos, uv=np.array(pr["uv"], np.float32),
-                             col=np.array(pr["col"], np.float32), tris=tris,
+                             col=np.array(pr["col"], np.float32), col_half=np.array(pr["half"], np.float32),
+                             tris=tris,
                              nrm=export.smooth_normals(pos, tris)))
         meshes.append((oname, mesh))
     # the first material using an image owns its PNG

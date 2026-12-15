@@ -83,7 +83,9 @@ class Model:
                  material: index into materials (-1 = untextured)
                  pos (N,3) float32 bind-pose positions, uv (N,2) in 0..1 (v down, glTF style),
                  nrm (N,3), tris (T,3) uint32, joint (N,) uint16 if skinned,
-                 col (N,4) float32 0..1 vertex colours (optional)
+                 col (N,4) float32 0..1 vertex colours (optional),
+                 col_half (N,4) float32: the same at half scale, for colours that can
+                 exceed 1.0 (PS1 colours brighten up to 2x); written as COLOR_1 (optional)
     materials: list of dicts: rgba (H,W,4) uint8 or None, blend ("opaque", "mask", "blend",
                "add"...; informative, OBJ/DAE can't express it), name suffix (optional)
     parents:   bone parents (-1 for roots); None for a static model
@@ -273,6 +275,8 @@ def write_gltf(folder, model):
                 attrs["TEXCOORD_0"] = buf.accessor(np.asarray(prm["uv"], np.float32), 5126, "VEC2", 34962)
             if prm.get("col") is not None:
                 attrs["COLOR_0"] = buf.accessor(np.asarray(prm["col"], np.float32), 5126, "VEC4", 34962)
+            if prm.get("col_half") is not None:
+                attrs["COLOR_1"] = buf.accessor(np.asarray(prm["col_half"], np.float32), 5126, "VEC4", 34962)
             if model.skinned:
                 joints = np.zeros((n, 4), np.uint16)
                 joints[:, 0] = prm["joint"]
@@ -447,10 +451,13 @@ def write_dae(folder, model):
         uv = np.vstack([p["uv"] for p in prims]).astype(float)
         uv[:, 1] = 1.0 - uv[:, 1]
         has_col = all(p.get("col") is not None for p in prims)
+        has_half = all(p.get("col_half") is not None for p in prims)
         X.append(f'<geometry id="{gid}" name="{escape(oname)}"><mesh>')
         srcs = [("pos", pos, "XYZ"), ("nrm", nrm, "XYZ"), ("uv", uv, "ST")]
         if has_col:
             srcs.append(("col", np.vstack([p["col"] for p in prims]), "RGBA"))
+        if has_half:
+            srcs.append(("colhalf", np.vstack([p["col_half"] for p in prims]), "RGBA"))
         for sid, arr, params in srcs:
             k = len(params)
             X.append(f'<source id="{gid}_{sid}"><float_array id="{gid}_{sid}_a" count="{arr.size}">{_f(arr)}'
@@ -466,6 +473,7 @@ def write_dae(folder, model):
                      f'<input semantic="NORMAL" source="#{gid}_nrm" offset="0"/>'
                      f'<input semantic="TEXCOORD" source="#{gid}_uv" offset="0" set="0"/>'
                      + (f'<input semantic="COLOR" source="#{gid}_col" offset="0" set="0"/>' if has_col else "")
+                     + (f'<input semantic="COLOR" source="#{gid}_colhalf" offset="0" set="1"/>' if has_half else "")
                      + f'<p>{" ".join(str(int(i) + base) for i in np.asarray(p["tris"]).reshape(-1))}</p>'
                      f'</triangles>')
             base += len(p["pos"])
