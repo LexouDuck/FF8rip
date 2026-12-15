@@ -163,6 +163,7 @@ class ArchiveEntry:
     def __init__(self, name, offset, size, main_index, tim_offsets, model_off, color):
         self.name, self.offset, self.size = name, offset, size
         self.main_index, self.tim_offsets, self.model_off, self.color = main_index, tim_offsets, model_off, color
+        self.textures_of = None     # index of the entry whose TIMs this model draws with
 
 
 def read_archive(data):
@@ -182,17 +183,28 @@ def read_archive(data):
             main_index = w & 0xFF
             q += 8
         else:
+            shared = False
             while q + 4 <= len(data):
                 w = struct.unpack_from("<I", data, q)[0]
                 q += 4
                 if w == 0xFFFFFFFF:
                     break
+                if w >> 24 == 0xA0:
+                    shared = True   # no TIMs of its own (see below)
+                    continue
                 tim_offs.append(w)
                 if len(tim_offs) > 32:
                     raise FormatError("bad archive entry")
             model_off = struct.unpack_from("<I", data, q)[0]
             q += 4
-        if q + 12 <= len(data) and struct.unpack_from("<I", data, q + 8)[0] == 0xEEEEEEEE:
+        textures_of = None
+        marker = struct.unpack_from("<I", data, q + 8)[0] if q + 12 <= len(data) else None
+        if marker == 0xEEEEEEEE or (main_index is None and shared and marker is not None and marker < len(out)):
+            # a model flagged 0xA0... has no TIMs: it draws with those of the entry whose
+            # index stands where the 0xEEEEEEEE marker would be (e.g. a stack of
+            # magazines using the texture of the open magazine before it)
+            if marker != 0xEEEEEEEE:
+                textures_of = marker
             name = data[q:q + 4].decode("ascii", "replace")
             color = tuple(data[q + 4:q + 7])
             q += 12
@@ -200,6 +212,7 @@ def read_archive(data):
             # some maps (mostly debug ones) list entries without name, colour and marker
             name, color = None, None
         out.append(ArchiveEntry(name, off, size, main_index, tim_offs, model_off, color))
+        out[-1].textures_of = textures_of
         p = q
     return out
 
@@ -208,15 +221,24 @@ def entry_data(data, e):
     return lzs_decompress(data, e.offset)
 
 
-def load_npc(data, e):
-    """FieldModel of a non-main character entry (its block holds TIMs + model)."""
-    block = entry_data(data, e)
+def _tims(block, e):
     tims = []
     for o in e.tim_offsets:
         try:
             tims.append(TIM(block, o & 0xFFFFFF))
         except (ValueError, struct.error):
             tims.append(None)
+    return tims
+
+
+def load_npc(data, e, entries=()):
+    """FieldModel of a non-main character entry (its block holds TIMs + model). entries:
+    the archive's entries, for a model that draws with another entry's TIMs."""
+    block = entry_data(data, e)
+    tims = _tims(block, e)
+    if e.textures_of is not None and e.textures_of < len(entries):
+        src = entries[e.textures_of]
+        tims = _tims(entry_data(data, src), src)
     return FieldModel(block, e.model_off, tims)
 
 

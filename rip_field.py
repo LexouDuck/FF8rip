@@ -194,7 +194,7 @@ def collect(imgs, log):
                             continue
                         c.add_anims(field.read_animations(field.entry_data(data, e), 0, c.fm.bone_count))
                     else:
-                        fm = field.load_npc(data, e)
+                        fm = field.load_npc(data, e, entries)
                         key = model_key(fm)
                         c = npcs.setdefault(key, Collected(fm, None))
                         if e.name:
