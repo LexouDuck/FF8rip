@@ -39,6 +39,7 @@ sys.path.insert(0, HERE)
 
 from ff8img import open_input  # noqa: E402
 import battle  # noqa: E402
+import battleseq  # noqa: E402
 import export  # noqa: E402
 import names  # noqa: E402
 import rip_battle  # noqa: E402
@@ -114,6 +115,8 @@ class Ripper:
     # ---------------------------------------------------------------- battle
 
     def battle(self, imgs, cats):
+        # ability names (kernel.bin) to name monster animations after
+        kernel = next((k for k in (battleseq.Kernel.find(img) for img in imgs) if k), None)
         if "monsters" in cats:
             found = collections.OrderedDict()     # digest -> (code, name, bf, discs)
             for img in imgs:
@@ -130,7 +133,8 @@ class Ripper:
                 base = safe(name) if by_name[safe(name).lower()] == 1 else f"{safe(name)}_{code}"
                 top, prefix = names.monster_folder(name)
                 base = self.folder("monsters", base, top, prefix + base)
-                self.run(lambda: self.write("monsters", base, battle.build_model(base, [bf]),
+                labels = battleseq.animation_labels(bf, kernel) or None
+                self.run(lambda: self.write("monsters", base, battle.build_model(base, [bf], labels=labels),
                                             dict(code=code, name=name, discs=_discs(discs))), code)
             log(f"  monsters: {len(found)}")
 
@@ -156,7 +160,10 @@ class Ripper:
                     name = names.body_name(code)
                     base = self.folder("party", name)
                     info = dict(code=code + (f"+{w}" if w else ""), name=name, discs=_discs(discs))
-                    self.run(lambda: self.write("party", base, battle.build_model(base, parts), info), code)
+                    # the weapon file holds the body's sequences (Edea's body has her own)
+                    labels = battleseq.animation_labels(parts[-1], party=True) or None
+                    self.run(lambda: self.write("party", base, battle.build_model(base, parts, labels=labels),
+                                                info), code)
                     n_body += 1
                 elif kind == "weapon" and "weapons" in cats:
                     if bf.skel:
@@ -169,7 +176,9 @@ class Ripper:
                     name = names.weapon_name(code)
                     base = self.folder("weapons", name, dirname=name.replace("-", " "))
                     info = dict(code=code, name=name, discs=_discs(discs))
-                    self.run(lambda: self.write("weapons", base, battle.build_model(base, parts), info), code)
+                    labels = battleseq.animation_labels(bf, party=True) or None
+                    self.run(lambda: self.write("weapons", base, battle.build_model(base, parts, labels=labels),
+                                                info), code)
                     n_weap += 1
             log(f"  party: {n_body} bodies, {n_weap} weapons")
 

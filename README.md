@@ -64,13 +64,23 @@ run at the game's rates: 15 fps for battle, 30 fps for field models.
 
 ### Animation clips
 
-The game doesn't name its animations; clips are numbered in the game's order, and the
-ones whose role is fixed say so:
+The game doesn't name its animations: it plays them from small byte-code programs, the
+battle files' *animation sequences*, which the engine picks by number for each action.
+Battle clips are named after the first sequence that plays them (`anim_NN_<what>`,
+numbered in the game's order; several clips in a row often share a name, as a sequence
+plays them one after the other):
 
-- party members and weapons: `anim_00_idle`, `anim_01_low_hp` (kneeling), `anim_02_ko`
-- monsters: `anim_00_idle`
+- party members and weapons: the engine's fixed sequence for each action or state:
+  `idle`, `low_hp` (kneeling), `ko`, `hit`, `hit_critical`, `ready`, `magic`, `item`,
+  `attack`, `limit_break`, `summon_gf`, `draw_failed`, `run_away`, `victory`…
+- monsters: `idle` and `entrance`, then the abilities whose sequences play them, named
+  as in the game (`anim_13_Fart`, `anim_20_Needle`, `anim_03_Fire`; `attack` for the
+  plain physical attack); hits, deaths and other script-driven moves stay unnamed
 - field main characters: `anim_00_stand`, `anim_01_walk`, `anim_02_run` (the field
   engine's base animations), then every other animation the field maps give them
+
+The sequence op codes and the meaning of the party sequences are HobbitDur's research
+(FF8 Modding Wiki; FF8 Ultimate Editor). The ability names come from `kernel.bin`.
 
 Field main characters also get `_default`: the rest pose (a T-pose) stored in their
 `.mch` file. Battle models have no stored rest pose (their skeleton's rest rotations are
@@ -133,6 +143,8 @@ python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,su
 - `field.py`: field character models (main_chr `.mch` files and the field maps'
   character archives).
 - `stage.py`: battle stages.
+- `battleseq.py`: battle animation sequences, read to name the clips.
+- `fieldscript.py`: field map scripts and dialogue, read to name the NPCs.
 - `world.py`: world map terrain (`wmx.obj`, textures in `texl.obj` and `wmset.obj`) and
   the objects/vehicles of `wmset.obj`, after OpenVIII's world map module.
 - `export.py`: glTF / COLLADA / OBJ / PNG writers.
