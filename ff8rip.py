@@ -247,6 +247,9 @@ def main():
     ap.add_argument("--formats", default="gltf,dae,obj", help="output formats (default: gltf,dae,obj)")
     ap.add_argument("--sample", action="store_true",
                     help="instead of ripping, write ff8sample_discN.zip with a small part of each disc")
+    ap.add_argument("--with", dest="wanted", default="",
+                    help="with --sample: comma-separated extras to include: output folder names of field "
+                         "models (their maps' archives), 'summons' (magic overlays), 'world' (whole terrain)")
     ap.add_argument("--tmp", help="folder for temporary files (decoded .ecm images need ~700 MB)")
     args = ap.parse_args()
     cats = CATEGORIES
@@ -263,7 +266,8 @@ def main():
             img, extra = open_input(path, tmp, log)
             if args.sample:
                 from sample import make_sample
-                make_sample(img, extra, f"ff8sample_disc{img.disc or 0}.zip", log)
+                wanted = tuple(w.strip() for w in args.wanted.split(",") if w.strip())
+                make_sample(img, extra, f"ff8sample_disc{img.disc or 0}.zip", log, wanted)
                 img.close()
             else:
                 log(f"  {img.label}: disc {img.disc}, {'PAL' if img.pal else 'NTSC'}")

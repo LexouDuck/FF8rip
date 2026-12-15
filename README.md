@@ -98,6 +98,17 @@ writes `ff8sample_disc1.zip` (~30 MB): the disc's file tables, the first bytes o
 file, every battle model, a spread of stages and field maps. ff8rip accepts it as input
 like a disc, which is how it was developed and tested without uploading whole discs.
 
+`--with` adds specific things to the sample, comma-separated:
+
+```
+python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,summons,world
+```
+
+- an output folder name from the Field category (`model_2dc674`, `Squall`...): the
+  field archives that model comes from (for reporting a broken model);
+- `summons`: every magic overlay that holds a summoned creature;
+- `world`: the whole world map terrain (adds ~30 MB of game data).
+
 ## How it works
 
 - `ff8img.py`: reads FF8DISCn.IMG straight from the disc image. The PS1 version has no

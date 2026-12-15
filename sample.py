@@ -80,7 +80,10 @@ def even(items, n):
     return [items[int(i * step)] for i in range(n)]
 
 
-def make_sample(img, extra, out_path, log=print):
+def make_sample(img, extra, out_path, log=print, wanted=()):
+    """wanted: output folder names of field models (e.g. model_2dc674, p020_ab12cd) whose
+    character archives must be in the sample; "summons" adds the magic overlays that hold
+    summoned creatures; "world" adds the whole world map terrain."""
     prog = Progress(log)
     disc = extra.get("disc")
     files = extra.get("files", {})
@@ -182,7 +185,41 @@ def make_sample(img, extra, out_path, log=print):
 
     # ---- world map: the small files, the start of the big ones
     for i, (lba, size) in enumerate(world):
-        pick(lba, min(size, 2 * MB), f"world {i}")
+        pick(lba, size if "world" in wanted else min(size, 2 * MB), f"world {i}")
+
+    # ---- asked-for field models: the archives they come from
+    keys = [w.lower() for w in wanted if w not in ("summons", "world")]
+    if keys:
+        import names
+        import rip_field
+        import re
+
+        def safe(x):        # as ff8rip.safe: the folder name
+            x = re.sub(r"\s+-\s+", "-", x)
+            return re.sub(r"[^\w\-]+", "_", x).strip("_") or "unnamed"
+        mains, npcs = rip_field.collect([img], lambda *a, **k: None)
+        found = set()
+        for key, c in list(mains.items()) + list(npcs.items()):
+            code = key.split("@")[0]
+            label = names.field_main_name(code) if key in mains else (c.name or "model")
+            hashed = key.split("@")[-1][:6] if key in mains else key[:6]
+            for want in keys:
+                if want in (safe(label).lower(), code) or want.endswith("_" + hashed):
+                    found.add(want)
+                    for _disc, k in c.places:
+                        pick(*field[k], f"field {k} for {want}")
+                    if key in mains:
+                        pick(*field[int(code[1:])], f"field {code}.mch for {want}")
+        missing = [w for w in keys if w not in found]
+        log(f"  asked-for models: {len(found)} found" + (f"; not on this disc: {', '.join(missing)}" if missing else ""))
+
+    # ---- magic overlays holding summoned creatures
+    if "summons" in wanted and battle:
+        import names
+        for eid in sorted(set(names.SUMMONS)):
+            i = names.MAG_OVL_BASE + eid
+            if i < len(battle["entries"]) and battle["entries"][i][1]:
+                pick(*battle["entries"][i], f"battle {i} summon overlay")
 
     total = sum(s for s, _w in picked.values())
     info["picked"] = {str(k): v for k, v in sorted(picked.items())}
