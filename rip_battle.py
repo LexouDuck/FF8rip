@@ -129,7 +129,11 @@ def summons(img, log):
             except READ_ERRORS:
                 continue
             # candidate textures: TIMs in this file, then its group's files, then nearby files
-            group = groups.get(names.mag_group(fname), [])
+            g = names.mag_group(fname)
+            group = groups.get(g, [])
+            if fname.endswith(".ovl"):
+                # effect NNN's data files are named magNNN-1_x.yy (see names.summon_name)
+                group = groups.get(g - 1, []) + group
             near = sorted((j for j in range(max(names.MAG_FIRST, i - 40), min(names.MAG_OVL_BASE + 1, i + 41))
                            if j not in group), key=lambda j: abs(j - i))
             cands = summon.tims_of(data)
