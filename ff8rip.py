@@ -14,7 +14,8 @@ Each model gets its own folder, <category>/<name>/, containing:
     <name>_texNN.png           textures (referenced by all of the above, never embedded)
 plus manifest.tsv in the output folder.
 
-Categories: monsters, party (battle body + first weapon), weapons, field (field map
+Categories: monsters, party (battle body + first weapon), weapons, summons (the Guardian
+Forces and other summoned creatures that are skinned models), field (field map
 characters and objects: the main characters with every animation the maps give them,
 and every other model the maps use), stages (battle scenery, named after their location;
 the sky is its own object, "sky_NN").
@@ -44,8 +45,9 @@ import rip_field  # noqa: E402
 import field  # noqa: E402
 import stage  # noqa: E402
 
-CATEGORIES = ("monsters", "party", "weapons", "field", "stages")
-FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", field="Field", stages="Stages")
+CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages")
+FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", summons="Summons", field="Field",
+               stages="Stages")
 
 
 def log(*a, **k):
@@ -157,6 +159,27 @@ class Ripper:
                     n_weap += 1
             log(f"  party: {n_body} bodies, {n_weap} weapons")
 
+    # ---------------------------------------------------------------- summons
+
+    def summons(self, imgs):
+        found = collections.OrderedDict()      # digest -> (file name, bf, discs)
+        for img in imgs:
+            for _i, fname, _o, bf, raw in rip_battle.summons(img, log):
+                d = rip_battle.digest(raw)
+                if d in found:
+                    found[d][2].append(img.disc)
+                else:
+                    found[d] = (fname, bf, [img.disc])
+        by_name = collections.Counter(names.summon_name(v[0]) for v in found.values())
+        for d, (fname, bf, discs) in found.items():
+            name = names.summon_name(fname)
+            stem = fname.replace(".", "_")
+            base = name if name and by_name[name] == 1 else f"{name}_{stem}" if name else stem
+            base = self.folder("summons", base)
+            self.run(lambda: self.write("summons", base, battle.build_model(base, [bf], labels={}),
+                                        dict(code=fname, name=name or "", discs=_discs(discs))), fname)
+        log(f"  summons: {len(found)}")
+
     # ---------------------------------------------------------------- stages
 
     def stages(self, imgs):
@@ -250,6 +273,8 @@ def main():
         os.makedirs(args.out, exist_ok=True)
         r = Ripper(args)
         r.battle(imgs, cats)
+        if "summons" in cats:
+            r.summons(imgs)
         if "stages" in cats:
             r.stages(imgs)
         if "field" in cats:

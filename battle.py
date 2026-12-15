@@ -196,10 +196,14 @@ def read_tims(sec):
 
 
 class TextureSet:
-    """TIMs placed in a virtual VRAM; maps a face's tpage/CLUT/UVs to (TIM, palette)."""
+    """TIMs placed in a virtual VRAM; maps a face's tpage/CLUT/UVs to (TIM, palette).
+    With match_clut, the TIMs are candidates in order of preference (summons draw on
+    textures from neighbouring files, several of which use the same VRAM area): a face
+    takes the first one that covers both its texture area and its palette row."""
 
-    def __init__(self, tims):
+    def __init__(self, tims, match_clut=False):
         self.tims = tims
+        self.match_clut = match_clut
         self.vram = VRAM()
         for t in tims:
             self.vram.load_tim(t)
@@ -221,6 +225,11 @@ class TextureSet:
             tx = (px - x) * ppw
             ty = py - y
             if 0 <= cu + tx < w * ppw and 0 <= cv + ty < h:
+                if self.match_clut:
+                    cx, cy = clut_info(clut)
+                    if t.clut_rect is None or not (t.clut_rect[0] == cx and
+                                                   t.clut_rect[1] <= cy < t.clut_rect[1] + t.clut_rect[3]):
+                        continue
                 hit = (i, tx, ty, t)
                 break
         if hit is None:
@@ -230,7 +239,10 @@ class TextureSet:
         if key not in self.materials:
             cx, cy = clut_info(clut)
             n = 16 if mode == 0 else 256
-            pal = self.vram.words[cy, cx:cx + n]
+            if self.match_clut:
+                pal = t.clut[cy - t.clut_rect[1], :n]
+            else:
+                pal = self.vram.words[cy, cx:cx + n]
             self.materials[key] = len(self.images)
             self.images.append(t.rgba(palette=pal))
         w, h = t.rect[2] * ppw, t.rect[3]
