@@ -297,11 +297,19 @@ class Ripper:
             self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), key)
         counts = collections.Counter(c.name for c in npcs.values())
         for key, c in npcs.items():
-            name = c.name or f"model_{key[:6]}"
+            # the file code (p020, o147...), with a hash if several models share it or
+            # it has none; prefixed with the name its dialogue gives it, if any
+            code = c.name or f"model_{key[:6]}"
             if c.name and counts[c.name] > 1:
-                name = f"{c.name}_{key[:6]}"
+                code = f"{c.name}_{key[:6]}"
+            # (objects aren't named this way: an object model "speaks" for invisible
+            # stand-ins and other cutscene helpers more often than for itself)
+            who = c.speaker() if not (c.name or "").startswith("o") else None
+            if who and not c.name:
+                code = key[:6]
+            name = f"{who} {code}" if who else code
             base = self.folder("field", name)
-            info = dict(code=c.name or "", name=name, discs=_discs(c.discs), maps=len(c.places))
+            info = dict(code=c.name or "", name=who or "", discs=_discs(c.discs), maps=len(c.places))
             self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), name)
         log(f"  field: {len(mains)} main characters, {len(npcs)} other models")
 

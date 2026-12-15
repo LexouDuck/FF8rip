@@ -10,6 +10,8 @@ import struct
 import numpy as np
 
 import field
+import fieldscript
+import names
 from ff8img import MissingData
 
 READ_ERRORS = (field.FormatError, struct.error, ValueError, IndexError, MissingData)
@@ -71,6 +73,18 @@ class Collected:
         self.slots = collections.defaultdict(collections.Counter)   # anim key -> slot counts
         self.places = set()
         self.discs = set()
+        self.speakers = collections.Counter()   # names heading its entities' dialogue
+
+    def speaker(self):
+        """The name its entities' dialogue is headed with, if one name clearly dominates
+        (more than half of the lines) and isn't a party member's."""
+        total = sum(self.speakers.values())
+        if not total:
+            return None
+        name, n = self.speakers.most_common(1)[0]
+        if 2 * n <= total or name in names.PARTY_CHARACTERS:
+            return None
+        return name
 
     def add_anims(self, anims):
         for i, a in enumerate(anims):
@@ -186,7 +200,14 @@ def collect(imgs, log):
             if not entries:
                 continue
             n_maps += 1
-            for e in entries:
+            # the map's script, just before its archive: who says what with which model
+            speakers = {}
+            if k > 0:
+                try:
+                    speakers = fieldscript.model_speakers(img.read(*table[k - 1]))
+                except (MissingData, struct.error, ValueError, IndexError):
+                    speakers = {}
+            for m, e in enumerate(entries):
                 try:
                     if e.main_index is not None:
                         c = by_index.get(e.main_index)
@@ -202,6 +223,7 @@ def collect(imgs, log):
                         c.add_anims(fm.anims)
                         c.discs.add(img.disc)
                     c.places.add((img.disc, k))
+                    c.speakers.update(speakers.get(m, {}))
                 except READ_ERRORS as ex:
                     log(f"  field file {k}, {e.name}: skipped ({ex})")
         log(f"  {img.label}: {len(by_index)} main character models, {n_maps} field maps")

@@ -208,6 +208,7 @@ def make_sample(img, extra, out_path, log=print, wanted=()):
                     found.add(want)
                     for _disc, k in c.places:
                         pick(*field[k], f"field {k} for {want}")
+                        pick(*field[k - 1], f"field {k - 1} (script) for {want}")
                     if key in mains:
                         pick(*field[int(code[1:])], f"field {code}.mch for {want}")
         missing = [w for w in keys if w not in found]
