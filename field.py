@@ -232,14 +232,15 @@ def build_model(name, fm, anims=None, scale=1.0 / UNITS_PER_METRE, bind=None, na
     polys = []
     for idx, uv, tex in fm.faces:
         t = fm.tims[tex] if tex < len(fm.tims) else None
+        # field faces carry no culling flag (battle ones do): keep both sides visible
         if t is None:
-            polys.append((idx, np.zeros((len(idx), 2)), -1))
+            polys.append((idx, np.zeros((len(idx), 2)), -1, True))
             continue
         if tex not in mats:
             mats[tex] = len(images)
             images.append(t.rgba())
         w, h = t.pixel_width, t.height
-        polys.append((idx, np.array([[u / w, v / h] for u, v in uv]), mats[tex]))
+        polys.append((idx, np.array([[u / w, v / h] for u, v in uv]), mats[tex], True))
     anims = fm.anims if anims is None else anims
     return battle.to_model(name, skel, fm.verts, fm.vbones, polys, images, anims, scale,
                            pos_scale=POS_SCALE, fps=FPS, rot_order="xyz", axes=AXES, pos_axes=POS_AXES,

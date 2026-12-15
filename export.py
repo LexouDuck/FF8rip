@@ -129,8 +129,9 @@ class Model:
 
     def texture_file(self, m):
         """PNG of material m; materials can share one (key "image": the material whose
-        picture they use)."""
-        return f"{self.name}_tex{self.materials[m].get('image', m):02d}.png"
+        picture they use). PNGs are numbered 00, 01... in material order."""
+        owners = sorted({self.materials[k].get("image", k) for k in range(len(self.materials))})
+        return f"{self.name}_tex{owners.index(self.materials[m].get('image', m)):02d}.png"
 
     def used_materials(self):
         return sorted({p["material"] for _n, prims in self.meshes for p in prims})
@@ -423,8 +424,11 @@ def write_dae(folder, model):
         else:
             diffuse = '<color>0.5 0.5 0.5 1</color>'
         # Blender's importer turns COLLADA's unlit <constant> into a black material, so lambert
+        double = m >= 0 and model.materials[m].get("double_sided")
         X.append(f'<technique sid="common"><lambert><diffuse>{diffuse}</diffuse></lambert></technique>'
-                 f'</profile_COMMON></effect>')
+                 + ('<extra><technique profile="MAX3D"><double_sided>1</double_sided></technique>'
+                    '<technique profile="GOOGLEEARTH"><double_sided>1</double_sided></technique></extra>'
+                    if double else "") + '</profile_COMMON></effect>')
     X.append("</library_effects><library_materials>")
     for m in mats_used:
         mid = model.material_name(m)
@@ -587,6 +591,9 @@ def write_dae(folder, model):
 
 def write_all(folder, model, formats=("gltf", "dae", "obj")):
     os.makedirs(folder, exist_ok=True)
+    for fn in os.listdir(folder):       # PNGs left by an earlier run would linger
+        if fn.startswith(f"{model.name}_tex") and fn.endswith(".png"):
+            os.remove(os.path.join(folder, fn))
     write_textures(folder, model)
     if "gltf" in formats:
         write_gltf(folder, model)

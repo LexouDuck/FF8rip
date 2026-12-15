@@ -93,14 +93,15 @@ class Geometry:
             for _t in range(ntri):
                 a, b, c, uv0, uv1, clut, uv2, tpage = struct.unpack_from("<3H2HH2H", sec, p)
                 p += 16
-                # vertex C goes with the first UV pair
+                # vertex C goes with the first UV pair; the top bit of vertex A's index
+                # is the "cull back faces" flag (off for hair strands, capes...)
                 self.polys.append(((base + (c & 0xFFF), base + (a & 0xFFF), base + (b & 0xFFF)),
-                                   (uv0, uv1, uv2), clut, tpage))
+                                   (uv0, uv1, uv2), clut, tpage, not a & 0x8000))
             for _q in range(nquad):
                 a, b, c, d, uv0, clut, uv1, tpage, uv2, uv3 = struct.unpack_from("<4H6H", sec, p)
                 p += 20
                 self.polys.append(((base + (a & 0xFFF), base + (b & 0xFFF), base + (c & 0xFFF), base + (d & 0xFFF)),
-                                   (uv0, uv1, uv2, uv3), clut, tpage))
+                                   (uv0, uv1, uv2, uv3), clut, tpage, not a & 0x8000))
         self.verts = np.array(self.verts, float).reshape(-1, 3)
         self.bones = np.array(self.bones, np.int64)
         n = len(self.verts)
@@ -343,17 +344,31 @@ def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_
     world = np.einsum("nij,nj->ni", W[bones], verts) + T[bones]
     world = (world @ axes.T) * scale
     prims = {}
-    for idx, uv, mat in polys:
-        pr = prims.setdefault(mat, dict(corners=[], uv=[]))
+    for poly in polys:
+        idx, uv, mat = poly[:3]
+        double = bool(poly[3]) if len(poly) > 3 else False
+        pr = prims.setdefault((mat, double), dict(corners=[], uv=[]))
         tris = [(0, 1, 2)] if len(idx) == 3 else [(0, 1, 2), (1, 3, 2)]
         for tri in tris:
             # flipping Y and Z keeps the PS1's clockwise winding; reverse it for glTF
             for k in (tri[0], tri[2], tri[1]):
                 pr["corners"].append(idx[k])
                 pr["uv"].append(uv[k])
+    # one output material per (image, double-sided) pair; variants share the image's PNG
+    materials, mat_index = [], {}
+    for img_i, double in sorted(prims):
+        if img_i < 0:
+            mat_index[(img_i, double)] = -1
+            continue
+        first = next((k for (i, d), k in mat_index.items() if i == img_i and k >= 0), None)
+        mat_index[(img_i, double)] = len(materials)
+        materials.append(dict(rgba=images[img_i], blend="mask", double_sided=double,
+                              suffix="_2sided" if double else "",
+                              image=first if first is not None else len(materials)))
     mesh = []
-    for mat in sorted(prims):
-        pr = prims[mat]
+    for key in sorted(prims):
+        pr = prims[key]
+        mat = mat_index[key]
         corners = np.array(pr["corners"], np.int64)
         uv = np.array(pr["uv"], float)
         # one output vertex per distinct (vertex, uv)
@@ -372,7 +387,7 @@ def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_
             p["nrm"] = nrm[offs[i]:offs[i + 1]]
             del p["src"]
     m.meshes = [(name, mesh)]
-    m.materials = [dict(rgba=img, blend="mask") for img in images]
+    m.materials = materials
     return m
 
 
@@ -451,9 +466,9 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None):
         verts.extend(part.geom.verts.tolist())
         vbones.extend((part.geom.bones + prev_base).tolist())
         mo = len(images)
-        for idx, uvs, clut, tpage in part.geom.polys:
+        for idx, uvs, clut, tpage, double in part.geom.polys:
             mat, uv = part.textures.locate(tpage, clut, uvs)
-            polys.append((tuple(i + vo for i in idx), uv, mat + mo if mat >= 0 else -1))
+            polys.append((tuple(i + vo for i in idx), uv, mat + mo if mat >= 0 else -1, double))
         images.extend(part.textures.images)
     skel.count = len(skel.parents)
     if labels is None:
