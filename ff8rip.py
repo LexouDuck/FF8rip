@@ -44,10 +44,12 @@ import rip_battle  # noqa: E402
 import rip_field  # noqa: E402
 import field  # noqa: E402
 import stage  # noqa: E402
+import world  # noqa: E402
+from ff8img import MissingData  # noqa: E402
 
-CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages")
+CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages", "world")
 FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", summons="Summons", field="Field",
-               stages="Stages")
+               stages="Stages", world="World")
 
 
 def log(*a, **k):
@@ -198,6 +200,56 @@ class Ripper:
                                         dict(code=code, name=place, discs=_discs(discs))), code)
         log(f"  stages: {len(found)}")
 
+    # ---------------------------------------------------------------- world map
+
+    def world(self, imgs):
+        """Terrain (main map + story variants) and wmset's objects, from the first disc
+        that has the world map; the other discs only count if their files are the same."""
+        src = None
+        for img in imgs:
+            t = img.world_table()
+            if len(t) < 5:
+                continue
+            try:
+                files = [_read_world(img, *t[0]), img.read(*t[2]), img.read(*t[4]), _read_world(img, *t[1])]
+            except MissingData:
+                continue
+            d = [rip_battle.digest(f) for f in files]
+            if src is None:
+                src = files, d, [img.disc]
+            elif d == src[1]:
+                src[2].append(img.disc)
+        if src is None:
+            log("  world map: not found")
+            return
+        (wmx, texl, wmset, wmy), _d, discs = src
+        tex = world.Textures(texl, wmset)
+        nseg = len(wmx) // world.SEGMENT_SIZE
+        dl = _discs(discs)
+        base = self.folder("world", "World map")
+        self.run(lambda: self.write("world", base, world.build_model(base, wmx, tex, world.main_segments()),
+                                    dict(code="wmx.obj", name="World map", discs=dl)), "world map")
+        if wmy and wmy != wmx:
+            base = self.folder("world", "World map (wmy)")
+            self.run(lambda: self.write("world", base, world.build_model(base, wmy, tex, world.main_segments()),
+                                        dict(code="wmy.obj", name="second terrain file, purpose unknown",
+                                             discs=dl)), "wmy")
+        for group, segs in world.variant_groups().items():
+            if all(i >= nseg for i, _s in segs):
+                continue
+            base = self.folder("world", f"World map variant - {group}")
+            self.run(lambda: self.write("world", base, world.build_model(base, wmx, tex, segs),
+                                        dict(code="wmx.obj " + ",".join(str(i) for i, _s in segs),
+                                             name=world.VARIANT_NOTES[group], discs=dl)), group)
+        objs = world.objects(wmset)
+        for k, obj in enumerate(objs):
+            name = world.OBJECT_NAMES[k] if k < len(world.OBJECT_NAMES) else f"Object {k}"
+            base = self.folder("world", name)
+            self.run(lambda: self.write("world", base, world.build_object(base, obj),
+                                        dict(code=f"wmset.obj 16/{k}", name=name, discs=dl)), name)
+        log(f"  world map: {min(nseg, world.MAP_W * world.MAP_H)}/{world.MAP_W * world.MAP_H} segments"
+            f" (+{max(0, nseg - world.MAP_W * world.MAP_H)} variants), {len(objs)} objects")
+
     # ---------------------------------------------------------------- field
 
     def field(self, imgs):
@@ -233,6 +285,29 @@ def _field_model(base, c, binds):
     named = c.named_anims()
     return field.build_model(base, c.fm, [a for _n, a in named], bind=binds.get(id(c)),
                              names=[n for n, _a in named])
+
+
+def _read_world(img, lba, size, chunk=16 * world.SEGMENT_SIZE):
+    """wmx.obj, or as much of it as a --sample has (whole segments)."""
+    out = bytearray()
+    while len(out) < size:
+        n = min(chunk, size - len(out))
+        try:
+            out += img.read(lba + len(out) // 2048, n)
+        except MissingData:
+            if chunk > world.SEGMENT_SIZE:
+                return _read_world_tail(img, lba, size, out)
+            break
+    return bytes(out)
+
+
+def _read_world_tail(img, lba, size, out):
+    while len(out) + world.SEGMENT_SIZE <= size:
+        try:
+            out += img.read(lba + len(out) // 2048, world.SEGMENT_SIZE)
+        except MissingData:
+            break
+    return bytes(out)
 
 
 def _discs(discs):
@@ -283,6 +358,8 @@ def main():
             r.stages(imgs)
         if "field" in cats:
             r.field(imgs)
+        if "world" in cats:
+            r.world(imgs)
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
         for img in imgs:
             img.close()

@@ -54,6 +54,7 @@ checksum stored in the `.ecm` is verified. `.chd` / `.pbp` images must be conver
 | `summons` | `Summons/` | the Guardian Forces and other summoned creatures that are skinned battle models: Quezacotl, Shiva, Siren, Pandemona, Doomtrain, Diablos, Odin, Gilgamesh (and his cape, helmet and arm), Boko, Angelo… with their animations. Some live inside the magic overlays (`magNNN.ovl`: Angelo, Carbuncle, Phoenix, MiniMog, Cactuar, Tonberry, Moomba…). Ifrit, Bahamut, Cerberus, Alexander, the Brothers, Eden and Leviathan use a different, script-driven format and aren't ripped yet |
 | `field` | `Field/` | field map characters: the main characters (`Squall_d000`…, one per outfit/version, file code kept) with **every distinct animation any field map gives them**, and every other model the maps use — NPCs, vehicles, props — named with their internal code (`p020`, `o007`…) |
 | `stages` | `Stages/` | battle scenery, named after its location (`a0stg000_Balamb_Garden_Quad`…), static, one object per piece (`scenery_NN`, `ground_NN`, `objects_NN`, and the sky dome `sky_NN`) |
+| `world` | `World/` | the world map: `World_map` (the whole 32 x 24-segment terrain, one object per segment `seg_NNN`, north towards -Z), `World_map_variant-…` (the segments the story swaps in: Esthar uncloaked, the Gardens' sites, Missile Base, D-District Prison, Lunar Cry crater; placed where they go, to overlay on the main map) and the world map's objects and vehicles (`Balamb_Garden`, `Galbadia_Garden`, trains, cars, `Ship`, `White_SeeD_ship`, `Lunatic_Pandora`, `Cactuar`…) |
 
 Monsters, party members and weapons are ~1.65 m for Squall's battle stance; field models
 put Squall at 1.77 m; stages use the battle scale. Everything is Y up, metres, facing +Z.
@@ -88,6 +89,19 @@ all zero, which folds the limbs into a line), so they have no `_default`.
 - Polygons lying on top of others in the same plane (floor patches, decals) are lifted
   ~4 mm so they don't z-fight; the PS1 relied on its drawing order instead.
 
+### World map notes
+
+- Scale: one 2048-unit terrain block = 1 m, so the whole map is 128 m x 96 m; the
+  objects use the same scale (Balamb Garden is ~0.6 m across). The world map's own
+  scale has nothing to do with the battle/field ones.
+- The terrain carries the game's own normals (it is lit in-game; unlit materials, like
+  everything else, show the textures as they are).
+- Water and beaches are animated in-game (palette cycling); the rip has their first frame.
+- `wmy.obj`, next to `wmx.obj` on the disc, is a second terrain file in the same format
+  and size; most of its ocean segments are the same as wmx's but its land differs, and
+  what the game uses it for isn't known yet. It comes out as `World_map_wmy`, laid out
+  the same way.
+
 ## Sample zips (for development)
 
 ```
@@ -121,6 +135,8 @@ python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,su
 - `field.py`: field character models (main_chr `.mch` files and the field maps'
   character archives).
 - `stage.py`: battle stages.
+- `world.py`: world map terrain (`wmx.obj`, textures in `texl.obj` and `wmset.obj`) and
+  the objects/vehicles of `wmset.obj`, after OpenVIII's world map module.
 - `export.py`: glTF / COLLADA / OBJ / PNG writers.
 - `names.py`, `ff8text.py`: names of party models, weapons and battle stages (the latter
   from OpenVIII's stage list); FF8's text encoding.
