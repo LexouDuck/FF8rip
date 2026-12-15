@@ -49,7 +49,8 @@ import world  # noqa: E402
 from ff8img import MissingData  # noqa: E402
 
 CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages", "world")
-# top-level output folders (some items go elsewhere: bosses, unused ones, field party members)
+# top-level output folders (some items go elsewhere: bosses, unused ones, field party
+# members, field objects and the bosses' field models)
 FOLDERS = dict(monsters="ENEMY", party="PARTY_BATTLE", weapons="WEAPON", summons="SUMMON", field="NPC",
                stages="BG_BATTLE", world="WORLD")
 
@@ -91,6 +92,8 @@ class Ripper:
         top = top or FOLDERS[category]
         base = safe(name)
         d = safe(dirname) if dirname else base
+        if dirname and dirname.startswith("_"):
+            d = "_" + d                     # kept for names like "_flat_blue"
         cand, cdir, n = base, d, 1
         while (top, cdir.lower()) in self.used:
             n += 1
@@ -296,20 +299,30 @@ class Ripper:
             info = dict(code=key, name=name, discs=_discs(c.discs), maps=len(c.places))
             self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), key)
         counts = collections.Counter(c.name for c in npcs.values())
+        taken = set()
         for key, c in npcs.items():
-            # the file code (p020, o147...), with a hash if several models share it or
-            # it has none; prefixed with the name its dialogue gives it, if any
-            code = c.name or f"model_{key[:6]}"
-            if c.name and counts[c.name] > 1:
-                code = f"{c.name}_{key[:6]}"
-            # (objects aren't named this way: an object model "speaks" for invisible
-            # stand-ins and other cutscene helpers more often than for itself)
-            who = c.speaker() if not (c.name or "").startswith("o") else None
-            if who and not c.name:
-                code = key[:6]
-            name = f"{who} {code}" if who else code
-            base = self.folder("field", name)
-            info = dict(code=c.name or "", name=who or "", discs=_discs(c.discs), maps=len(c.places))
+            # files are named with the archive code (p020, o147...), with the hash if several
+            # models share the code or it has none; the folder with what the model is: a
+            # boss's or a hand-given name (names.py), else for NPCs the name heading the
+            # dialogue its entities speak, else the file name
+            hashid = key[:6]
+            shared = bool(c.name) and counts[c.name] > 1
+            fname = (f"{c.name}_{hashid}" if shared else c.name) if c.name else f"model_{hashid}"
+            top, label = names.field_model_folder(c.name, hashid)
+            who = None
+            if label is None and top == "NPC":
+                who = label = c.speaker()
+                if label is None and not c.name:
+                    label = f"npc_{hashid}"
+            if label is not None:
+                if shared:
+                    label = f"{label} {hashid}"
+                elif (top, label.lower()) in taken:
+                    label = f"{label} {c.name or hashid}"
+                taken.add((top, label.lower()))
+            name = fname
+            base = self.folder("field", fname, top, label)
+            info = dict(code=c.name or "", name=who or (label or ""), discs=_discs(c.discs), maps=len(c.places))
             self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), name)
         log(f"  field: {len(mains)} main characters, {len(npcs)} other models")
 

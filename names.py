@@ -411,3 +411,44 @@ def monster_folder(name):
     if name in BOSSES:
         return "BOSS", BOSS_PREFIX.get(name, "")
     return "ENEMY", ""
+
+
+# Field models: the bosses' field models (BOSS_FIELD/<name>/nNNN.*), and models named by
+# hand (by code, or by the first 6 hex digits of their hash when they have no code):
+# code or hash -> (top folder, folder name).
+FIELD_BOSSES = {
+    "n000": "X-ATM092", "n001": "Granaldo", "n002": "Ifrit", "n003": "Brothers Sacred",
+    "n004": "Iguion", "n005": "Brothers Minotaur", "n006": "BGH251F2",
+    "n007": "BGH251F2 Damaged", "n008": "Ruby Dragon", "n009": "Cerberus", "n010": "Odin",
+    "n013": "Oilboyle", "n014": "Abadon", "n015": "Mobile Type 8", "n017": "Propagator Red",
+    "n018": "Propagator Purple", "n019": "Propagator Green", "n020": "Propagator Yellow",
+    "n021": "Sphinxaur", "n022": "Tri-Point", "n023": "Krysta", "n026": "Gargantua",
+    "n027": "Trauma", "n028": "Red Giant", "n029": "Tiamat", "n030": "Catoblepas",
+    "n031": "Omega Weapon",
+}
+FIELD_NAMED = {
+    "o000": ("OBJECT", "Ramp"),
+    "o005": ("OBJECT", "SeeD Personal Carrier Vehicle"),
+    "7ed64f": ("OBJECT", "Car Blue"),
+    "627ddf": ("OBJECT", "Car Yellow"),
+    "d85ac7": ("BOSS_FIELD", "Propagator"),
+    "ed5cd3": ("NPC", "Chocobo"),
+    "fb8acc": ("NPC", "Chocobo"),
+    "73f79e": ("NPC", "_flat_blue"),
+}
+
+
+def field_model_folder(code, hashid):
+    """(top folder, folder name or None) of a non-main field model: code is its archive
+    name (p020, o147, n005) or None, hashid the start of its hash."""
+    if hashid in FIELD_NAMED:
+        return FIELD_NAMED[hashid]
+    if code in FIELD_NAMED:
+        return FIELD_NAMED[code]
+    if code in FIELD_BOSSES:
+        return "BOSS_FIELD", FIELD_BOSSES[code]
+    if code and code[0] == "o":
+        return "OBJECT", None
+    if code and code[0] == "n":
+        return "BOSS_FIELD", None
+    return "NPC", None
