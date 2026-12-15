@@ -48,8 +48,9 @@ import world  # noqa: E402
 from ff8img import MissingData  # noqa: E402
 
 CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages", "world")
-FOLDERS = dict(monsters="Monsters", party="Party", weapons="Weapons", summons="Summons", field="Field",
-               stages="Stages", world="World")
+# top-level output folders (some items go elsewhere: bosses, unused ones, field party members)
+FOLDERS = dict(monsters="ENEMY", party="PARTY_BATTLE", weapons="WEAPON", summons="SUMMON", field="NPC",
+               stages="BG_BATTLE", world="WORLD")
 
 
 def log(*a, **k):
@@ -79,20 +80,26 @@ class Ripper:
         self.formats = tuple(args.formats.split(","))
         self.rows = []
         self.used = set()
+        self.where = {}
         self.errors = 0
 
-    def folder(self, category, name):
-        """A free folder <category>/<name>, adding _2, _3... if the name is taken."""
+    def folder(self, category, name, top=None, dirname=None):
+        """A free name for a model: its files are <top>/<dirname>/<name>.*, top defaulting
+        to the category's folder and dirname to the name. _2, _3... are added to both if
+        the folder is taken. Returns the file name; write() knows where it goes."""
+        top = top or FOLDERS[category]
         base = safe(name)
-        cand, n = base, 1
-        while (category, cand.lower()) in self.used:
+        d = safe(dirname) if dirname else base
+        cand, cdir, n = base, d, 1
+        while (top, cdir.lower()) in self.used:
             n += 1
-            cand = f"{base}_{n}"
-        self.used.add((category, cand.lower()))
+            cand, cdir = f"{base}_{n}", f"{d}_{n}"
+        self.used.add((top, cdir.lower()))
+        self.where[(category, cand)] = f"{top}/{cdir}"
         return cand
 
     def write(self, category, base, model, info):
-        rel = f"{FOLDERS[category]}/{base}"
+        rel = self.where[(category, base)]
         path = os.path.join(self.args.out, rel)
         model.name = base
         export.write_all(path, model, self.formats)
@@ -117,7 +124,8 @@ class Ripper:
             by_name = collections.Counter(safe(v[1]).lower() for v in found.values())
             for d, (code, name, bf, discs) in found.items():
                 base = safe(name) if by_name[safe(name).lower()] == 1 else f"{safe(name)}_{code}"
-                base = self.folder("monsters", base)
+                top, prefix = names.monster_folder(name)
+                base = self.folder("monsters", base, top, prefix + base)
                 self.run(lambda: self.write("monsters", base, battle.build_model(base, [bf]),
                                             dict(code=code, name=name, discs=_discs(discs))), code)
             log(f"  monsters: {len(found)}")
@@ -155,7 +163,7 @@ class Ripper:
                         log(f"  {code}: weapon without a skeleton and no body to hold it, skipped")
                         continue
                     name = names.weapon_name(code)
-                    base = self.folder("weapons", name)
+                    base = self.folder("weapons", name, dirname=name.replace("-", " "))
                     info = dict(code=code, name=name, discs=_discs(discs))
                     self.run(lambda: self.write("weapons", base, battle.build_model(base, parts), info), code)
                     n_weap += 1
@@ -195,7 +203,8 @@ class Ripper:
                     found[d] = (code, st, [img.disc])
         for d, (code, st, discs) in found.items():
             place = names.stage_name(code)
-            base = self.folder("stages", f"{code} {place}" if place else code)
+            top = "UNUSED" if code in names.UNUSED_STAGES else None
+            base = self.folder("stages", f"{code} {place}" if place else code, top)
             self.run(lambda: self.write("stages", base, stage.build_model(base, st),
                                         dict(code=code, name=place, discs=_discs(discs))), code)
         log(f"  stages: {len(found)}")
@@ -259,7 +268,8 @@ class Ripper:
         for key, c in mains.items():
             code = key.split("@")[0]
             name = names.field_main_name(code)
-            base = self.folder("field", name)
+            top = "PARTY_FIELD" if names.FIELD_MAIN.get(code) in names.PARTY_CHARACTERS else None
+            base = self.folder("field", name, top)
             info = dict(code=key, name=name, discs=_discs(c.discs), maps=len(c.places))
             self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), key)
         counts = collections.Counter(c.name for c in npcs.values())

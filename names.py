@@ -376,3 +376,31 @@ def summon_name(file_name):
     if g is None:
         return None
     return SUMMONS.get(g if file_name.endswith(".ovl") else g + 1)
+
+
+# Output sorting (the folder layout of the Models Resource upload). Monsters are ENEMY
+# unless listed here: bosses by in-game name, plus the few placeholders.
+BOSSES = {
+    "NORG", "Abadon", "Adel", "Bahamut", "BGH251F2", "Biggs", "Minotaur", "Sacred",
+    "Catoblepas", "Cerberus", "Diablos", "Edea", "Elvoret", "Fake President", "Fujin",
+    "Gargantua", "Gerogero", "Granaldo", "Helix", "Ifrit", "Iguion", "Jumbo Cactuar",
+    "Krysta", "Mobile Type 8", "NORG Pod", "Odin", "Oilboyle", "Omega Weapon", "Raijin",
+    "Raldo", "Red Giant", "Seifer", "Gunblade", "Sphinxara", "Sphinxaur", "Tiamat",
+    "Tonberry King", "Torama", "Trauma", "Tri-Point", "Ultima Weapon", "Ultimecia",
+    "Wedge", "X-ATM092",
+}
+UNUSED_MONSTERS = {"Dummy"}
+# folder prefixes for bosses whose name alone doesn't say who they are
+BOSS_PREFIX = {"Minotaur": "Brothers ", "Sacred": "Brothers ", "Gunblade": "Seifer "}
+UNUSED_STAGES = {"a0stg005", "a0stg039", "a0stg044", "a0stg045", "a0stg053", "a0stg160"}
+PARTY_CHARACTERS = {"Squall", "Zell", "Irvine", "Quistis", "Rinoa", "Selphie", "Seifer", "Edea",
+                    "Laguna", "Kiros", "Ward"}
+
+
+def monster_folder(name):
+    """(top folder, folder name prefix) of a monster."""
+    if name in UNUSED_MONSTERS:
+        return "UNUSED", ""
+    if name in BOSSES:
+        return "BOSS", BOSS_PREFIX.get(name, "")
+    return "ENEMY", ""
