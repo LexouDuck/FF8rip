@@ -27,6 +27,7 @@ Inputs: .cue (+ .bin), .bin, .iso, .bin.ecm, an extracted FF8DISCn.IMG, or a sam
 """
 import argparse
 import collections
+import copy
 import os
 import re
 import sys
@@ -172,23 +173,48 @@ class Ripper:
     # ---------------------------------------------------------------- summons
 
     def summons(self, imgs):
-        found = collections.OrderedDict()      # digest -> (file name, bf, discs)
+        """One model per distinct creature: copies of the same mesh in several magic
+        files (Angelo in each of his abilities' overlays, Odin and Odin for Zantetsuken
+        Reverse...) become one model holding all their animations, clips prefixed with
+        the file they come from."""
+        found = collections.OrderedDict()      # digest -> (file name, n-th in file, bf, discs)
         for img in imgs:
+            nth = collections.Counter()
             for _i, fname, _o, bf, raw in rip_battle.summons(img, log):
+                k = nth[fname]
+                nth[fname] += 1
                 d = rip_battle.digest(raw)
                 if d in found:
-                    found[d][2].append(img.disc)
+                    found[d][3].append(img.disc)
                 else:
-                    found[d] = (fname, bf, [img.disc])
-        by_name = collections.Counter(names.summon_name(v[0]) for v in found.values())
-        for d, (fname, bf, discs) in found.items():
-            name = names.summon_name(fname)
+                    found[d] = (fname, k, bf, [img.disc])
+        groups = collections.OrderedDict()     # mesh digest -> [(file name, k, bf, discs)]
+        for fname, k, bf, discs in found.values():
+            mesh = rip_battle.digest(bf.secs[0] + bf.secs[1])
+            groups.setdefault(mesh, []).append((fname, k, bf, discs))
+
+        def label(fname, k):
+            return names.SUMMON_PROPS.get((fname, k)) or names.summon_name(fname)
+
+        by_name = collections.Counter(label(*g[0][:2]) for g in groups.values())
+        for members in groups.values():
+            fname, k, bf, _discs0 = members[0]
+            name = label(fname, k)
             stem = fname.replace(".", "_")
             base = name if name and by_name[name] == 1 else f"{name}_{stem}" if name else stem
             base = self.folder("summons", base)
-            self.run(lambda: self.write("summons", base, battle.build_model(base, [bf], labels={}),
-                                        dict(code=fname, name=name or "", discs=_discs(discs))), fname)
-        log(f"  summons: {len(found)}")
+            discs = [d for m in members for d in m[3]]
+            codes = ",".join(f"{m[0]}" + (f"#{m[1]}" if m[1] else "") for m in members)
+            if len(members) > 1:
+                part = _merged_anims(bf, members)
+                clips = [f"{m[0].split('.')[0]}{'_' + str(m[1]) if m[1] else ''}_anim_{i:02d}"
+                         for m in members for i in range(len(m[2].anims))]
+            else:
+                part, clips = bf, None
+            self.run(lambda: self.write("summons", base,
+                                        battle.build_model(base, [part], labels={}, clip_list=clips),
+                                        dict(code=codes, name=name or "", discs=_discs(discs))), codes)
+        log(f"  summons: {len(groups)} models ({len(found)} files)")
 
     # ---------------------------------------------------------------- stages
 
@@ -295,6 +321,13 @@ def _field_model(base, c, binds):
     named = c.named_anims()
     return field.build_model(base, c.fm, [a for _n, a in named], bind=binds.get(id(c)),
                              names=[n for n, _a in named])
+
+
+def _merged_anims(bf, members):
+    """A copy of BattleFile bf with the animations of every member, in order."""
+    out = copy.copy(bf)
+    out.anims = [a for m in members for a in m[2].anims]
+    return out
 
 
 def _read_world(img, lba, size, chunk=16 * world.SEGMENT_SIZE):

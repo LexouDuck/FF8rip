@@ -364,8 +364,15 @@ SUMMONS.update({k: "Gilgamesh" for k in (327, 328, 329, 330)})
 
 
 # files whose creature isn't the effect's main one
-SUMMON_FILES = {"mag325_h.dat": "Gilgamesh (arm)", "mag326_b.dat": "Gilgamesh (cape)",
+SUMMON_FILES = {"mag099_b.4e0": "Fat Chocobo", "mag325_h.dat": "Gilgamesh (arm)", "mag326_b.dat": "Gilgamesh (cape)",
                 "mag326_e.dat": "Gilgamesh (helmet and cape)"}
+
+
+# props of the summons, by (magic file, n-th model in it)
+SUMMON_PROPS = {("mag088.ovl", 1): "Angelo bone",
+                ("mag218.ovl", 0): "Zantetsuken", ("mag326.ovl", 0): "Zantetsuken",
+                ("mag327.ovl", 0): "Zantetsuken", ("mag327.ovl", 1): "Masamune",
+                ("mag327.ovl", 2): "Excalibur", ("mag327.ovl", 3): "Excalipoor"}
 
 
 def summon_name(file_name):

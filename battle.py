@@ -443,11 +443,12 @@ def clip_names(count, labels):
     return [f"anim_{i:02d}_{labels[i]}" if i in labels else f"anim_{i:02d}" for i in range(count)]
 
 
-def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None):
+def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list=None):
     """One skinned export.Model from BattleFiles that share a timeline: a monster alone, or
     a party body plus a weapon. Each part with a skeleton adds its bones (its root becomes
     another root of the model); a part without one uses the bones of the part before it.
-    Clip i plays animation i of every part together."""
+    Clip i plays animation i of every part together. clip_list: explicit clip names
+    (instead of anim_NN plus labels)."""
     skel = Skeleton.__new__(Skeleton)
     skel.parents, skel.lengths, skel.rest = [], [], []
     verts, vbones, polys, images = [], [], [], []
@@ -487,7 +488,7 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None):
         labels = MONSTER_ANIMS if parts and parts[0].name is not None else PARTY_ANIMS
     anims = anims or []
     return to_model(name, skel, verts, vbones, polys, images, anims, scale,
-                    anim_names=clip_names(len(anims), labels))
+                    anim_names=clip_list or clip_names(len(anims), labels))
 
 
 def skeleton_only(bf):
