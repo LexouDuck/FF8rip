@@ -224,16 +224,19 @@ def build_model(name, wmx, tex, segments, scale=1.0 / UNITS_PER_METRE, per_segme
                 uv = np.array([(q[6 + 2 * c] + 0.5) / 256.0 for c in range(3)]), \
                     np.array([(q[7 + 2 * c] + 0.5) / height for c in range(3)])
                 uv = np.stack(uv, axis=1)
+                face = np.cross(p[2] - p[0], p[1] - p[0])      # winding as written below
+                face = face / max(np.linalg.norm(face), 1e-12) if np.linalg.norm(face) > 0 else np.array([0.0, 1.0, 0.0])
+                nm = np.tile(face, (3, 1))
                 if max(nn) < len(norms):
-                    nm = norms[list(nn)] @ AXES.T
-                    nm /= np.maximum(np.linalg.norm(nm, axis=1, keepdims=True), 1e-9)
-                else:
-                    nm = None
+                    gn = norms[list(nn)] @ AXES.T
+                    ln = np.linalg.norm(gn, axis=1)
+                    ok = ln > 0                 # some of the game's normals are (0, 0, 0)
+                    nm[ok] = gn[ok] / ln[ok, None]
                 pr = objects.setdefault(oname, {}).setdefault(mi, dict(pos=[], uv=[], nrm=[]))
                 for c in (0, 2, 1):     # see battle.to_model: winding
                     pr["pos"].append(p[c])
                     pr["uv"].append(uv[c])
-                    pr["nrm"].append(nm[c] if nm is not None else (0.0, 1.0, 0.0))
+                    pr["nrm"].append(nm[c])
     meshes = []
     for oname in sorted(objects):
         mesh = []
