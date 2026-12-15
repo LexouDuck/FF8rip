@@ -165,10 +165,10 @@ class Textures:
     def page_of(poly):
         """(page key, page height in pixels) for a polygon."""
         tpc, flags = poly[12], poly[14]
+        if flags & FLAG_ROAD:           # roads also carry the water flag
+            return "road", 256
         if flags & FLAG_WATER:
             return "water", 128
-        if flags & FLAG_ROAD:
-            return "road", 256
         tp, clut = tpc >> 4, tpc & 15
         us, vs = poly[6:12:2], poly[7:12:2]
         tile_u, tile_v = min(us) // 64, min(vs) // 64
