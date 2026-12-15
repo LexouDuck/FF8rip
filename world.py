@@ -56,7 +56,7 @@ def _variants():
 
 VARIANTS = _variants()
 VARIANT_NOTES = {
-    "Esthar": "the Esthar region as seen once its cloaking is gone (the main map has it hidden)",
+    "Esthar": "the Esthar region with the city still hidden (the main map shows it uncloaked)",
     "Trabia Garden": "Trabia Garden in its other state",
     "Galbadia Garden": "Galbadia Garden's site in its other state",
     "Balamb Garden": "Balamb Garden's site in its other state",

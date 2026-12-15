@@ -54,7 +54,7 @@ checksum stored in the `.ecm` is verified. `.chd` / `.pbp` images must be conver
 | `summons` | `SUMMON/` | the Guardian Forces and other summoned creatures that are skinned battle models: Quezacotl, Shiva, Siren, Pandemona, Doomtrain, Diablos, Odin, Gilgamesh (and his cape, helmet and arm), Boko, Angelo… with their animations. Some live inside the magic overlays (`magNNN.ovl`: Angelo, Carbuncle, Phoenix, MiniMog, Cactuar, Tonberry, Moomba…), as do props (Gilgamesh's Zantetsuken, Masamune, Excalibur and Excalipoor, Angelo's bone). A creature found in several files (Angelo in each of his abilities' overlays, Odin and Odin for Zantetsuken Reverse, Gilgamesh) is one model with all their animations, clips named after the file they come from (`mag086_anim_00`…). Ifrit, Bahamut, Cerberus, Alexander, the Brothers, Eden and Leviathan use a different, script-driven format and aren't ripped yet |
 | `field` | `PARTY_FIELD/`, `NPC/` | field map characters: the main characters in `PARTY_FIELD/` (`Squall_d000`…, one per outfit/version, file code kept; the children of the orphanage flashback go to `NPC/`) with **every distinct animation any field map gives them**, and in `NPC/` every other model the maps use — NPCs, vehicles, props — named with their internal code (`p020`, `o007`…) |
 | `stages` | `BG_BATTLE/` | battle scenery, named after its location (`a0stg000_Balamb_Garden_Quad`…), static, one object per piece (`scenery_NN`, `ground_NN`, `objects_NN`, and the sky dome `sky_NN`); the stages no battle uses go to `UNUSED/` (with the `Dummy` monster) |
-| `world` | `WORLD/` | the world map: `World_map` (the whole 32 x 24-segment terrain, one object per segment `seg_NNN`, north towards -Z), `World_map_variant-…` (the segments the story swaps in: Esthar uncloaked, the Gardens' sites, Missile Base, D-District Prison, Lunar Cry crater; placed where they go, to overlay on the main map) and the world map's objects and vehicles (`Balamb_Garden`, `Galbadia_Garden`, trains, cars, `Ship`, `White_SeeD_ship`, `Lunatic_Pandora`, `Cactuar`…) |
+| `world` | `WORLD/` | the world map: `World_map` (the whole 32 x 24-segment terrain, one object per segment `seg_NNN`, north towards -Z), `World_map_variant-…` (the segments the story swaps in: Esthar with the city still hidden, the Gardens' sites, Missile Base, D-District Prison, Lunar Cry crater; placed where they go, to overlay on the main map) and the world map's objects and vehicles (`Balamb_Garden`, `Galbadia_Garden`, trains, cars, `Ship`, `White_SeeD_ship`, `Lunatic_Pandora`, `Cactuar`…) |
 
 Monsters, party members and weapons are ~1.65 m for Squall's battle stance; field models
 put Squall at 1.77 m; stages use the battle scale. Everything is Y up, metres, facing +Z.
@@ -97,10 +97,8 @@ all zero, which folds the limbs into a line), so they have no `_default`.
 - The terrain carries the game's own normals (it is lit in-game; unlit materials, like
   everything else, show the textures as they are).
 - Water and beaches are animated in-game (palette cycling); the rip has their first frame.
-- `wmy.obj`, next to `wmx.obj` on the disc, is a second terrain file in the same format
-  and size; most of its ocean segments are the same as wmx's but its land differs, and
-  what the game uses it for isn't known yet. It comes out as `World_map_wmy`, laid out
-  the same way.
+- `wmy.obj`, next to `wmx.obj` on the disc, holds the same segments in another order
+  (every one of its segments is a copy of one of wmx's), so it isn't ripped.
 
 ## Sample zips (for development)
 

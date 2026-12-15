@@ -246,7 +246,7 @@ class Ripper:
             if len(t) < 5:
                 continue
             try:
-                files = [_read_world(img, *t[0]), img.read(*t[2]), img.read(*t[4]), _read_world(img, *t[1])]
+                files = [_read_world(img, *t[0]), img.read(*t[2]), img.read(*t[4])]
             except MissingData:
                 continue
             d = [rip_battle.digest(f) for f in files]
@@ -257,18 +257,13 @@ class Ripper:
         if src is None:
             log("  world map: not found")
             return
-        (wmx, texl, wmset, wmy), _d, discs = src
+        (wmx, texl, wmset), _d, discs = src
         tex = world.Textures(texl, wmset)
         nseg = len(wmx) // world.SEGMENT_SIZE
         dl = _discs(discs)
         base = self.folder("world", "World map")
         self.run(lambda: self.write("world", base, world.build_model(base, wmx, tex, world.main_segments()),
                                     dict(code="wmx.obj", name="World map", discs=dl)), "world map")
-        if wmy and wmy != wmx:
-            base = self.folder("world", "World map (wmy)")
-            self.run(lambda: self.write("world", base, world.build_model(base, wmy, tex, world.main_segments()),
-                                        dict(code="wmy.obj", name="second terrain file, purpose unknown",
-                                             discs=dl)), "wmy")
         for group, segs in world.variant_groups().items():
             if all(i >= nseg for i, _s in segs):
                 continue
