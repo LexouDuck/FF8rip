@@ -211,6 +211,8 @@ class Ripper:
                          for m in members for i in range(len(m[2].anims))]
             else:
                 part, clips = bf, None
+            if any((m[0], m[1]) in names.SUMMON_PROPS for m in members):
+                part = _double_sided(part)
             self.run(lambda: self.write("summons", base,
                                         battle.build_model(base, [part], labels={}, clip_list=clips),
                                         dict(code=codes, name=name or "", discs=_discs(discs))), codes)
@@ -316,6 +318,17 @@ def _field_model(base, c, binds):
     named = c.named_anims()
     return field.build_model(base, c.fm, [a for _n, a in named], bind=binds.get(id(c)),
                              names=[n for n, _a in named])
+
+
+def _double_sided(bf):
+    """A copy of BattleFile bf with every face double-sided. For the summons' props
+    (swords...): their faces all carry the cull-back-faces flag, but the meshes are not
+    closed (the sword guards are open), so they show holes; the effects draw them their
+    own way."""
+    out = copy.copy(bf)
+    out.geom = copy.copy(bf.geom)
+    out.geom.polys = [p[:4] + (True,) for p in bf.geom.polys]
+    return out
 
 
 def _merged_anims(bf, members):
