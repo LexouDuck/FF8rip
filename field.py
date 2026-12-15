@@ -73,7 +73,7 @@ def tim_list(data, base=0):
 # --------------------------------------------------------------------------- model
 
 class FieldModel:
-    def __init__(self, data, model_off, tims, wide_anims=False):
+    def __init__(self, data, model_off, tims, wide_anims=None):
         hdr = struct.unpack_from("<7I2H8I", data, model_off)
         (nb, nv, _ta, nf, _u1, ngroups, _u2, ntri, nquad,
          o_bones, o_verts, _o_ta, o_faces, _o_u1, o_groups, o_anims, _o_u2) = hdr
@@ -110,12 +110,28 @@ class FieldModel:
         return len(self.parents)
 
 
-def read_animations(data, p, nbones, wide=False):
+def read_animations(data, p, nbones, wide=None):
     """List of (pos (F,1,3), rot (F,B,3)) in raw units (rotations as 1/4096 turns).
     Rotations are packed in 4 bytes per bone (three 10-bit angles), or with wide (the
-    rest pose inside .mch files) stored as three s16 (6 bytes per bone)."""
+    rest pose inside .mch files, and every animation of some NPC models) stored as three
+    s16 (6 bytes per bone). wide=None: whichever reads all of the section's animations."""
+    if wide is None:
+        n = struct.unpack_from("<H", data, p)[0] if p + 2 <= len(data) else 0
+        packed, clean = _read_animations(data, p, nbones, False)
+        if len(packed) >= n and clean:
+            return packed
+        # 16-bit angles misread as packed ones fill the packed format's 2 unused bits
+        wide_, _ = _read_animations(data, p, nbones, True)
+        return wide_ if len(wide_) >= len(packed) else packed
+    return _read_animations(data, p, nbones, wide)[0]
+
+
+def _read_animations(data, p, nbones, wide):
+    """(animations, clean): clean is False if a packed rotation has its unused top 2
+    bits set (so the data is probably not packed)."""
+    clean = True
     if p + 2 > len(data):
-        return []
+        return [], clean
     n = struct.unpack_from("<H", data, p)[0]
     p += 2
     out = []
@@ -138,12 +154,14 @@ def read_animations(data, p, nbones, wide=False):
                 continue
             raw = np.frombuffer(data, np.uint8, 4 * bones, p).reshape(bones, 4).astype(np.int64)
             p += 4 * bones
+            if (raw[:, 3] & 0xC0).any():
+                clean = False
             a = raw[:, 0] | ((raw[:, 3] & 3) << 8)
             b = raw[:, 1] | ((raw[:, 3] & 0xC) << 6)
             c = raw[:, 2] | ((raw[:, 3] & 0x30) << 4)
             rot[f] = np.stack([a, b, c], 1) << 2
         out.append((pos, rot))
-    return out
+    return out, clean
 
 
 def load_mch(data):
