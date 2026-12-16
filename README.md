@@ -36,6 +36,9 @@ python ff8rip.py "FF8 (Disc 1).cue" -o out --only field
 
 # only some output formats
 python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,obj
+
+# glTFs without texture animations (for importers that don't handle them, e.g. Blender)
+python ff8rip.py "FF8 (Disc 1).cue" -o out --blender-safe
 ```
 
 Inputs can be `.cue`, raw `.bin` (2352-byte sectors), `.iso`, `.bin.ecm`, an
@@ -85,6 +88,22 @@ The sequence op codes and the meaning of the party sequences are HobbitDur's res
 Field main characters also get `_default`: the rest pose (a T-pose) stored in their
 `.mch` file. Battle models have no stored rest pose (their skeleton's rest rotations are
 all zero, which folds the limbs into a line), so they have no `_default`.
+
+### Texture animations
+
+The PS1 animates textures in two ways, both in the glTFs as extra animation clips that
+drive `KHR_texture_transform` offsets through `KHR_animation_pointer` (both listed in
+`extensionsUsed` only, so viewers that don't know them still load the model, at rest):
+
+- repainting part of a texture in VRAM (blinking eyes, mouths, flickering lights,
+  beaches): every frame is stacked under the texture in a `<name>_texNN_anim.png`
+  (the top one is the texture as it is at rest, which is all the UVs show without the
+  extensions) and the clip shifts the material's UVs down to the frame to show;
+- moving UVs (lava, water): the faces involved get a material of their own (`_animN`)
+  whose UVs the clip shifts across the frames laid out in the texture.
+
+DAE and OBJ have no texture animations. `--blender-safe` leaves them out of the glTFs
+too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
 
 ### Stage notes
 

@@ -446,7 +446,10 @@ def main():
                     help="with --sample: comma-separated extras to include: output folder names of field "
                          "models (their maps' archives), 'summons' (magic overlays), 'world' (whole terrain)")
     ap.add_argument("--tmp", help="folder for temporary files (decoded .ecm images need ~700 MB)")
+    ap.add_argument("--blender-safe", action="store_true",
+                    help="no texture animations in the glTFs (KHR_animation_pointer / KHR_texture_transform)")
     args = ap.parse_args()
+    export.TEXTURE_ANIMATIONS = not args.blender_safe
     cats = CATEGORIES
     if args.only:
         cats = tuple(c.strip().lower() for c in args.only.split(",") if c.strip())

@@ -21,6 +21,12 @@ from PIL import Image
 
 GENERATOR = "ff8rip"
 UNLIT = "KHR_materials_unlit"
+TEXTURE_TRANSFORM = "KHR_texture_transform"
+ANIMATION_POINTER = "KHR_animation_pointer"
+
+# glTF texture animations (KHR_texture_transform offsets driven by KHR_animation_pointer).
+# Off = "Blender-safe" output: every texture as it is at rest, no extra extensions.
+TEXTURE_ANIMATIONS = True
 
 
 # --------------------------------------------------------------------------- maths
@@ -91,6 +97,15 @@ class Model:
     parents:   bone parents (-1 for roots); None for a static model
     bind_t/bind_q: (B,3)/(B,4 w,x,y,z) local bind transforms of the bones
     anims:     list of dicts: name, fps, t (F,B,3), q (F,B,4) local transforms per frame
+    tex_anims: texture animations (glTF only), list of dicts: name, fps, ticks (clip
+               length), tracks: one per animated material, either
+                 dict(material=m, frames=[rgba...], keys=[(tick, frame)...]): a flipbook,
+                   frame 0 being the material's own picture and k its frames[k - 1] (the
+                   same size): how the PS1 repaints part of a texture in VRAM (blinking
+                   eyes...), which every face on that texture sees;
+                 dict(material=m, keys=[(tick, (du, dv))...]): a UV offset (in 0..1
+                   units) of every face of the material (scrolling water...).
+               Each key holds until the next one; the clip loops.
     """
 
     def __init__(self, name):
@@ -102,6 +117,7 @@ class Model:
         self.bind_t = None
         self.bind_q = None
         self.anims = []
+        self.tex_anims = []
         self.extras = {}
 
     @property
@@ -248,17 +264,23 @@ def write_gltf(folder, model):
                           inverseBindMatrices=buf.accessor(ibm.reshape(nb, 16), 5126, "MAT4"),
                           skeleton=0))
 
+    flip = _flipbooks(folder, model) if TEXTURE_ANIMATIONS else {}
+    shifted = ({tr["material"] for a in model.tex_anims for tr in a["tracks"] if "frames" not in tr}
+               if TEXTURE_ANIMATIONS else set())
     images, gl_textures, materials, mat_index, tex_of = [], [], [], {}, {}
     for m in model.used_materials():
         if m >= 0:
-            uri = model.texture_file(m)
+            uri = flip[m]["uri"] if m in flip else model.texture_file(m)
             if uri not in tex_of:
                 images.append(dict(name=uri[:-4], uri=uri))
                 gl_textures.append(dict(sampler=0, source=len(images) - 1))
                 tex_of[uri] = len(gl_textures) - 1
         mat = _gl_material(model, m)
         if m >= 0:
-            mat["pbrMetallicRoughness"]["baseColorTexture"] = dict(index=tex_of[uri])
+            info = dict(index=tex_of[uri])
+            if m in flip or m in shifted:
+                info["extensions"] = {TEXTURE_TRANSFORM: dict(offset=[0.0, 0.0])}
+            mat["pbrMetallicRoughness"]["baseColorTexture"] = info
         materials.append(mat)
         mat_index[m] = len(materials) - 1
 
@@ -272,7 +294,10 @@ def write_gltf(folder, model):
             attrs = dict(POSITION=buf.accessor(np.asarray(prm["pos"], np.float32), 5126, "VEC3", 34962, True),
                          NORMAL=buf.accessor(np.asarray(prm["nrm"], np.float32), 5126, "VEC3", 34962))
             if prm["material"] >= 0:
-                attrs["TEXCOORD_0"] = buf.accessor(np.asarray(prm["uv"], np.float32), 5126, "VEC2", 34962)
+                uv = np.array(prm["uv"], np.float32)
+                if prm["material"] in flip:         # the rest frame is the stack's top
+                    uv[:, 1] /= flip[prm["material"]]["rows"]
+                attrs["TEXCOORD_0"] = buf.accessor(uv, 5126, "VEC2", 34962)
             if prm.get("col") is not None:
                 attrs["COLOR_0"] = buf.accessor(np.asarray(prm["col"], np.float32), 5126, "VEC4", 34962)
             if prm.get("col_half") is not None:
@@ -320,6 +345,33 @@ def write_gltf(folder, model):
         gl_anims.append(dict(name=a["name"], samplers=samplers, channels=channels,
                              extras=dict(fps=a["fps"], frames=F)))
 
+    for a in model.tex_anims if TEXTURE_ANIMATIONS else ():
+        samplers, channels = [], []
+        for tr in a["tracks"]:
+            m = tr["material"]
+            if m not in mat_index or (m not in flip and m not in shifted):
+                continue
+            keys = sorted(tr["keys"])
+            if not keys or keys[0][0] > 0:
+                keys.insert(0, (0, 0 if "frames" in tr else (0.0, 0.0)))
+            keys.append((a["ticks"], keys[-1][1]))          # hold the last key to the end
+            times = np.array([k[0] / a["fps"] for k in keys], np.float32)
+            if "frames" in tr:
+                rows = flip[m]["rows"]
+                row_of = flip[m]["row_of"][id(tr)]
+                offs = np.array([[0.0, row_of[k[1]] / rows] for k in keys], np.float32)
+            else:
+                offs = np.array([k[1] for k in keys], np.float32)
+            samplers.append(dict(input=buf.accessor(times, 5126, "SCALAR", None, True),
+                                 output=buf.accessor(offs, 5126, "VEC2"), interpolation="STEP"))
+            ptr = (f"/materials/{mat_index[m]}/pbrMetallicRoughness/baseColorTexture/"
+                   f"extensions/{TEXTURE_TRANSFORM}/offset")
+            channels.append(dict(sampler=len(samplers) - 1,
+                                 target=dict(path="pointer", extensions={ANIMATION_POINTER: dict(pointer=ptr)})))
+        if channels:
+            gl_anims.append(dict(name=a["name"], samplers=samplers, channels=channels,
+                                 extras=dict(fps=a["fps"], frames=a["ticks"], texture_animation=True)))
+
     gltf = dict(asset=dict(version="2.0", generator=GENERATOR),
                 scene=0, scenes=[dict(name=name, nodes=scene_nodes)],
                 nodes=nodes, meshes=meshes, materials=materials,
@@ -332,6 +384,10 @@ def write_gltf(folder, model):
     if gl_anims:
         gltf["animations"] = gl_anims
     gltf["extensionsUsed"] = [UNLIT]
+    if flip or shifted:
+        gltf["extensionsUsed"].append(TEXTURE_TRANSFORM)
+    if any(a.get("extras", {}).get("texture_animation") for a in gl_anims):
+        gltf["extensionsUsed"].append(ANIMATION_POINTER)
     if model.extras:
         gltf["asset"]["extras"] = model.extras
     while len(buf.data) % 4:
@@ -341,6 +397,42 @@ def write_gltf(folder, model):
         f.write(buf.data)
     with open(os.path.join(folder, f"{name}.gltf"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(gltf, f, separators=(",", ":"))
+
+
+def _flipbooks(folder, model):
+    """Write a PNG per animated picture: the picture with every frame its flipbook
+    animations show stacked under it. {material: dict(uri, rows, row_of: {id(track):
+    [stack row of the track's frame 0, 1...]})}."""
+    stacks, mats = {}, {}
+    used = set(model.used_materials())
+    for a in model.tex_anims:
+        for tr in a["tracks"]:
+            m = tr.get("material")
+            if "frames" not in tr or m not in used or m < 0:
+                continue
+            src = model.materials[m].get("image", m)
+            base = model.materials[src]["rgba"]
+            fb = stacks.setdefault(src, dict(stack=[base], seen={base.tobytes(): 0}, row_of={}))
+            rows = [0]
+            for f in tr["frames"]:
+                key = f.tobytes()
+                if key not in fb["seen"]:
+                    fb["seen"][key] = len(fb["stack"])
+                    fb["stack"].append(f)
+                rows.append(fb["seen"][key])
+            fb["row_of"][id(tr)] = rows
+            mats[m] = src
+    out = {}
+    for src, fb in stacks.items():
+        if len(fb["stack"]) == 1:          # nothing changes
+            continue
+        uri = model.texture_file(src)[:-4] + "_anim.png"
+        Image.fromarray(np.concatenate(fb["stack"]), "RGBA").save(os.path.join(folder, uri))
+        fb.update(uri=uri, rows=len(fb["stack"]))
+        for m, s in mats.items():
+            if s == src:
+                out[m] = fb
+    return out
 
 
 # --------------------------------------------------------------------------- OBJ
