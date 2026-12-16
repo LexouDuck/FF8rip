@@ -46,6 +46,7 @@ import rip_battle  # noqa: E402
 import rip_field  # noqa: E402
 import field  # noqa: E402
 import stage  # noqa: E402
+import layout  # noqa: E402
 import world  # noqa: E402
 from ff8img import MissingData  # noqa: E402
 
@@ -83,24 +84,40 @@ class Ripper:
         self.formats = tuple(args.formats.split(","))
         self.rows = []
         self.used = set()
+        self.files = set()                  # (folder, file name), lowercased
         self.where = {}
         self.errors = 0
 
-    def folder(self, category, name, top=None, dirname=None):
+    def folder(self, category, name, top=None, dirname=None, group=False):
         """A free name for a model: its files are <top>/<dirname>/<name>.*, top defaulting
-        to the category's folder and dirname to the name. _2, _3... are added to both if
-        the folder is taken. Returns the file name; write() knows where it goes."""
+        to the category's folder and dirname to the name, unless layout.py places that
+        file name elsewhere. _2, _3... are added to both if the name is taken. Returns the
+        file name; write() knows where it goes. group: the folder may already hold other
+        models (versions of this one)."""
         top = top or FOLDERS[category]
         base = safe(name)
         d = safe(dirname) if dirname else base
         if dirname and dirname.startswith("_"):
             d = "_" + d                     # kept for names like "_flat_blue"
-        cand, cdir, n = base, d, 1
-        while (top, cdir.lower()) in self.used:
+        placed = layout.LAYOUT.get(category, {})
+        n = 1
+        while True:
+            cand = base if n == 1 else f"{base}_{n}"
+            if (category, cand) not in self.where:
+                if cand in placed:          # hand-sorted: may share its folder with others
+                    rel = placed[cand]
+                    if (rel.lower(), cand.lower()) not in self.files:
+                        break
+                else:
+                    rel = f"{top}/{d}" if n == 1 or group else f"{top}/{d}_{n}"
+                    if group and (rel.lower(), cand.lower()) not in self.files:
+                        break
+                    if rel.lower() not in self.used:
+                        break
             n += 1
-            cand, cdir = f"{base}_{n}", f"{d}_{n}"
-        self.used.add((top, cdir.lower()))
-        self.where[(category, cand)] = f"{top}/{cdir}"
+        self.used.add(rel.lower())
+        self.files.add((rel.lower(), cand.lower()))
+        self.where[(category, cand)] = rel
         return cand
 
     def write(self, category, base, model, info):
@@ -248,12 +265,9 @@ class Ripper:
                     found[d] = (code, st, [img.disc])
         for d, (code, st, discs) in found.items():
             place = names.stage_name(code)
-            # named by their code alone (the place is in manifest.tsv), except the unused
-            # ones, whose name says what they were meant for
-            if code in names.UNUSED_STAGES:
-                base = self.folder("stages", f"{code} {place}" if place else code, "UNUSED")
-            else:
-                base = self.folder("stages", code)
+            # files named by their code alone (the place is in manifest.tsv; the folder
+            # comes from layout.py)
+            base = self.folder("stages", code, "UNUSED" if code in names.UNUSED_STAGES else None)
             self.run(lambda: self.write("stages", base, stage.build_model(base, st),
                                         dict(code=code, name=place, discs=_discs(discs))), code)
         log(f"  stages: {len(found)}")
@@ -332,14 +346,16 @@ class Ripper:
                 who = label = c.speaker()
                 if label is None and not c.name:
                     label = f"npc_{hashid}"
-            if label is not None:
+            # versions of a hand-named model (same code, different data) share its folder
+            group = shared and who is None and label is not None and not label.startswith("npc_")
+            if label is not None and not group:
                 if shared:
                     label = f"{label} {hashid}"
                 elif (top, label.lower()) in taken:
                     label = f"{label} {c.name or hashid}"
                 taken.add((top, label.lower()))
             name = fname
-            base = self.folder("field", fname, top, label)
+            base = self.folder("field", fname, top, label, group=group)
             info = dict(code=c.name or "", name=who or (label or ""), discs=_discs(c.discs), maps=len(c.places))
             self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), name)
         log(f"  field: {len(mains)} main characters, {len(npcs)} other models")

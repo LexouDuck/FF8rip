@@ -393,7 +393,7 @@ BOSSES = {
     "Gargantua", "Gerogero", "Granaldo", "Helix", "Ifrit", "Iguion", "Jumbo Cactuar",
     "Krysta", "Mobile Type 8", "NORG Pod", "Odin", "Oilboyle", "Omega Weapon", "Raijin",
     "Raldo", "Red Giant", "Seifer", "Gunblade", "Sphinxara", "Sphinxaur", "Tiamat",
-    "Tonberry King", "Torama", "Trauma", "Tri-Point", "Ultima Weapon", "Ultimecia",
+    "Tonberry King", "Trauma", "Droma", "Tri-Point", "Ultima Weapon", "Ultimecia",
     "Wedge", "X-ATM092",
 }
 UNUSED_MONSTERS = {"Dummy"}
@@ -422,7 +422,7 @@ FIELD_BOSSES = {
     "n007": "BGH251F2 Damaged", "n008": "Ruby Dragon", "n009": "Cerberus", "n010": "Odin",
     "n013": "Oilboyle", "n014": "Abadon", "n015": "Mobile Type 8", "n017": "Propagator Red",
     "n018": "Propagator Purple", "n019": "Propagator Green", "n020": "Propagator Yellow",
-    "n021": "Sphinxaur", "n022": "Tri-Point", "n023": "Krysta", "n026": "Gargantua",
+    "n021": "Sphinxaur", "n022": "Tri-Point", "n023": "Krysta", "n026": "Vysage",
     "n027": "Trauma", "n028": "Red Giant", "n029": "Tiamat", "n030": "Catoblepas",
     "n031": "Omega Weapon",
 }
