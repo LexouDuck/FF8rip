@@ -370,8 +370,8 @@ SUMMONS.update({6: "Leviathan", 201: "Ifrit", 202: "Bahamut", 203: "Cerberus", 2
 SUMMON_FILES = {"mag099_b.4e0": "Fat Chocobo", "mag325_h.dat": "Gilgamesh (arm)", "mag326_b.dat": "Gilgamesh (cape)",
                 "mag326_e.dat": "Gilgamesh (helmet and cape)",
                 "mag204_b.03": "Minotaur", "mag205.ovl": "Sacred", "mag202.ovl": "Bahamut head"}
-# summoned models that go in the folder of another one: the GFs that are also fought as
-# bosses share their boss model's folder (as <name>_summon), effect pieces their GF's
+# summoned models that share their GF's folder (SUMMON/<GF>): the GF itself, and the
+# pieces of its summon effect
 SUMMON_WITH = {"Ifrit": "Ifrit", "Bahamut": "Bahamut", "Bahamut head": "Bahamut",
                "Cerberus": "Cerberus", "Minotaur": "Minotaur", "Sacred": "Sacred",
                "Leviathan": "Leviathan", "Leviathan water A": "Leviathan",

@@ -238,14 +238,10 @@ class Ripper:
             base = name if name and by_name[name] == 1 else f"{name}_{stem}" if name else stem
             host = names.SUMMON_WITH.get(name)
             if host:
-                # next to the boss model of the same creature, or the GF it belongs to
-                boss = layout.LAYOUT.get("monsters", {}).get(safe(host)) if host == name else None
-                where = (boss or layout.LAYOUT.get("summons", {}).get(safe(host))
-                         or layout.LAYOUT.get("monsters", {}).get(safe(host))
-                         or f"{FOLDERS['summons']}/{safe(host)}")
+                # the GF's folder (SUMMON/Brothers_Minotaur for the Brothers, like their boss models)
+                where = (layout.LAYOUT.get("summons", {}).get(safe(host))
+                         or f"{FOLDERS['summons']}/{safe(names.BOSS_PREFIX.get(host, '') + host)}")
                 top, _, sub = where.rpartition("/")
-                if host == name and boss:
-                    base += "_summon"
                 base = self.folder("summons", base, top=top, dirname=sub, group=True)
             else:
                 base = self.folder("summons", base)
