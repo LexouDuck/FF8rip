@@ -106,6 +106,13 @@ def summons(img, log):
                 files[i] = None
         return files[i]
 
+    by_name = {}
+    for i in range(names.MAG_FIRST, len(ents)):
+        by_name.setdefault(names.mag_file(i), i)
+
+    def get_file(name):
+        return get(by_name[name]) if name in by_name else None
+
     groups = {}
     for i in range(names.MAG_FIRST, len(ents)):
         g = names.mag_group(names.mag_file(i))
@@ -135,7 +142,16 @@ def summons(img, log):
         for o, bf, end in summon.loose(data):
             if not any(a <= o < b for a, b in spans):
                 models.append((o, bf, end))
-        for o, bf, end in models:
+        for k, (o, bf, end) in enumerate(models):
+            try:
+                raw = summon.raw_textures(fname, k, get_file)
+            except ValueError as e:
+                log(f"  {fname}: textures not found ({e})")
+                raw = []
+            if raw:
+                bf.textures = battle.TextureSet(raw, match_clut=True)
+                yield i, fname, o, bf, data[o:end]
+                continue
             # candidate textures: TIMs in this file, then its group's files, then nearby files
             g = names.mag_group(fname)
             group = groups.get(g, [])

@@ -12,13 +12,13 @@ takes the first candidate TIM that covers both its texture area and its palette 
 The GFs with a cinematic of their own (Leviathan, Ifrit, Bahamut, Cerberus, Alexander, the
 Brothers, Eden) have the same sections with no container header around them: a skeleton,
 the geometry right after it, then the animations (see loose()), inside their overlay or a
-data file. Their textures are headerless and aren't found yet.
+data file; their textures are headerless (see RAW_TEXTURES).
 """
 import re
 import struct
 
 import battle
-from psx import find_tims, looks_like_lzs, lzs_decompress
+from psx import TIM, find_tims, looks_like_lzs, lzs_decompress
 
 
 def containers(data):
@@ -112,3 +112,79 @@ def unpack(data):
 
 def tims_of(data):
     return [t for _o, t in find_tims(data)]
+
+
+# --------------------------------------------------------------------------- raw textures
+
+HALF = 128 * 128        # one 8bpp half texture page: 128 x 128 texels
+_PAGES = (832, 768, 704)
+
+
+def raw_tim(pixels, palette, half):
+    """A TIM for half texture page `half` of the big GFs' VRAM area (half 0 = page 832
+    top, 1 = its bottom, 2 = page 768 top...), with CLUT row 224 + half."""
+    x, y = _PAGES[half // 2], 256 + 128 * (half % 2)
+    clut = struct.pack("<IHHHH", 12 + 512, 320, 224 + half, 256, 1) + bytes(palette)
+    image = struct.pack("<IHHHH", 12 + HALF, x, y, 64, 128) + bytes(pixels)
+    return TIM(struct.pack("<II", 0x10, 9) + clut + image)
+
+
+# The GFs with a cinematic summon (Leviathan, Ifrit, Bahamut, Cerberus, Alexander, the
+# Brothers, Eden) keep their texture pages as headerless pixel data: half pages of 128 x 128
+# 8bpp texels, in their data files (after the 0x1C header of the packed ones) or inside
+# the overlay; their palettes are a block of 512-byte CLUT rows in the overlay. Nothing in
+# the files says where (the overlay's code uploads them), so their places are listed here,
+# found by matching the models' UV layouts against the data. A model's faces use half
+# page h (h = 0: page 832 top, 1: its bottom, 2: page 768 top...) with CLUT row 224 + h.
+#   model (file, n-th model in it): (palettes (file, offset), [half page (file, offset)...])
+RAW_TEXTURES = {
+    ("mag005_b.05", 0): (("mag006.ovl", 151964), [("mag005_b.03", 0), ("mag005_b.04", 0)]),
+    ("mag201.ovl", 0): (("mag201.ovl", 200896), [("mag201.ovl", 275456), ("mag201.ovl", 291840)]),
+    ("mag201_b.12", 0): (("mag202.ovl", 360816), [("mag201_b.04", 380), ("mag201_b.04", 16764),
+                                                  ("mag201_b.05", 380), ("mag201_b.05", 16764)]),
+    ("mag202.ovl", 0): (("mag202.ovl", 360816), [("mag201_b.04", 380), ("mag201_b.04", 16764),
+                                                 ("mag201_b.05", 380), ("mag201_b.05", 16764)]),
+    ("mag203.ovl", 0): (("mag203.ovl", 208976), [("mag202_b.03", 0), ("mag202_b.04", 208),
+                                                 ("mag202_b.04", 16592)]),
+    ("mag204.ovl", 0): (("mag204.ovl", 90824), [("mag203_b.05", 200), ("mag203_b.05", 16584),
+                                                ("mag203_b.06", 200), ("mag203_b.06", 16584)]),
+    ("mag204_b.03", 0): (("mag205.ovl", 273964), [("mag205.ovl", 222252), ("mag205.ovl", 238636),
+                                                  ("mag205.ovl", 255020)]),
+    ("mag205.ovl", 0): (("mag205.ovl", 273964), [("mag205.ovl", 222252), ("mag205.ovl", 238636),
+                                                 ("mag205.ovl", 255020)]),
+    ("mag206.ovl", 0): (("mag206.ovl", 214172), [("mag205_b.17", 680), ("mag205_b.17", 17064),
+                                                 ("mag205_b.18", 680), ("mag205_b.18", 17064),
+                                                 ("mag205_b.03", 680), ("mag205_b.03", 17064)]),
+}
+
+
+def is_palette(data, offset):
+    """A 256-colour CLUT row as these GFs store them: colour 0 black, nearly all with the
+    semi-transparency bit."""
+    if offset < 0 or offset + 512 > len(data):
+        return False
+    p = struct.unpack_from("<256H", data, offset)
+    return p[0] in (0, 0x8000) and sum(c >> 15 for c in p) >= 240
+
+
+def raw_textures(fname, k, get):
+    """TIMs for model k of magic file fname from RAW_TEXTURES ([] if it isn't listed),
+    get(file name) -> its (unpacked) bytes or None. Raises ValueError if the data isn't
+    what the table expects (another release of the game?)."""
+    entry = RAW_TEXTURES.get((fname, k))
+    if entry is None:
+        return []
+    (pfile, poff), halves = entry
+    pdata = get(pfile)
+    if pdata is None:
+        raise ValueError(f"{pfile} missing")
+    tims = []
+    for h, (tfile, toff) in enumerate(halves):
+        pal = poff + 512 * h
+        tdata = get(tfile)
+        if tdata is None or toff >= len(tdata) or not is_palette(pdata, pal):
+            raise ValueError(f"no texture page {h} at {tfile}+{toff} / palette at {pfile}+{pal}")
+        pixels = tdata[toff:toff + HALF]
+        pixels += bytes(HALF - len(pixels))      # the last half page may be cut short
+        tims.append(raw_tim(pixels, pdata[pal:pal + 512], h))
+    return tims
