@@ -102,6 +102,13 @@ drive `KHR_texture_transform` offsets through `KHR_animation_pointer` (both list
 - moving UVs (lava, water): the faces involved get a material of their own (`_animN`)
   whose UVs the clip shifts across the frames laid out in the texture.
 
+Clips:
+
+- battle models (monsters, party): `eye_blink` (the idle blink; the real one comes every
+  15-59 ticks) and `texture_NN` for the other entries of their dynamic texture section
+  (section 4; format from HobbitDur's FF8 Ultimate Editor), each stepping through its
+  pictures on its own (in-game the animation sequences trigger them);
+
 DAE and OBJ have no texture animations. `--blender-safe` leaves them out of the glTFs
 too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
 

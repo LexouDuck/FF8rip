@@ -375,7 +375,7 @@ def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_
             continue
         first = next((k for (i, d), k in mat_index.items() if i == img_i and k >= 0), None)
         mat_index[(img_i, double)] = len(materials)
-        materials.append(dict(rgba=images[img_i], blend="mask", double_sided=double,
+        materials.append(dict(rgba=images[img_i], blend="mask", double_sided=double, src_image=img_i,
                               suffix="_2sided" if double else "",
                               image=first if first is not None else len(materials)))
     # Which side of its surface each face corner is on: thin parts are often two faces
@@ -448,6 +448,83 @@ class BattleFile:
                 break
         self.textures = TextureSet(tims)
         self.name = monster_name(secs[6]) if len(secs) == 11 else None
+        # monsters (11 sections) and party bodies (7, 10) have their dynamic textures in section 4
+        self.dyntex = read_dyntex(secs[3]) if self.skel and len(secs) in (7, 10, 11) else []
+
+
+# --------------------------------------------------------------------------- dynamic textures
+
+def read_dyntex(sec):
+    """Section 4: rectangles the game repaints in VRAM (blinking eyes, mouths, flickering
+    lights...). A u16 offset table (0 = no entry; the sequences and the engine name entries
+    by their slot), then per entry: u8 texture (the model's n-th TIM), u8 x, y of the
+    destination (x in VRAM halfwords), u8 width (halfwords), height, u8 sprites - 1,
+    u8 speed (sprites per tick x 8 when the sequences step through them; 0: they set
+    them), u8 0, then each sprite's u8 x, y: pictures elsewhere on the same texture,
+    copied over the destination; sprite 0 is the resting one. (Format: HobbitDur's FF8
+    Ultimate Editor and the FF8 modding wiki.) -> [dict(slot, tex, dst, size, speed, sprites)]"""
+    out = []
+    if len(sec) < 10:
+        return out
+    offs, first, i = [], None, 0
+    while 2 * i + 2 <= len(sec) and (first is None or 2 * i < first):
+        o = struct.unpack_from("<H", sec, 2 * i)[0]
+        if o >= len(sec) - 1:
+            break
+        offs.append(o)
+        if o and (first is None or o < first):
+            first = o
+        i += 1
+    for slot, o in enumerate(offs):
+        if not o or o + 8 > len(sec):
+            continue
+        n = sec[o + 5] + 1
+        if o + 8 + 2 * n > len(sec):
+            continue
+        out.append(dict(slot=slot, tex=sec[o], dst=(sec[o + 1], sec[o + 2]), size=(sec[o + 3], sec[o + 4]),
+                        speed=sec[o + 6],
+                        sprites=[(sec[o + 8 + 2 * k], sec[o + 9 + 2 * k]) for k in range(n)]))
+    return out
+
+
+BLINK_TICKS = 37        # the idle blink: the closed sprite for a tick every 15-59 ticks
+
+
+def dyntex_timeline(e):
+    """(clip length in ticks, [(tick, sprite)]) of a dynamic texture entry played on its
+    own: a two-sprite entry the engine sets (speed 0) is an eye blink; the others step
+    through their sprites (speed / 8 sprites per tick, one per tick for the ones the
+    sequences set frame by frame)."""
+    n = len(e["sprites"])
+    if e["speed"] == 0 and n == 2:
+        return BLINK_TICKS, [(0, 0), (BLINK_TICKS - 1, 1)]
+    step = e["speed"] if e["speed"] else 8
+    keys, t = [], 0
+    while True:
+        k = (t * step) // 8
+        if k >= n:
+            break
+        if not keys or keys[-1][1] != k:
+            keys.append((t, k))
+        t += 1
+    return t, keys
+
+
+def dyntex_frames(rgba, mode, e):
+    """The texture picture (H,W,4) with entry e's destination repainted by each sprite."""
+    ppw = (4, 2, 1, 1)[mode]
+    (dx, dy), (w, h) = e["dst"], e["size"]
+    dx, w = dx * ppw, w * ppw
+    out = []
+    for sx, sy in e["sprites"]:
+        sx *= ppw
+        f = rgba.copy()
+        src = rgba[sy:sy + h, sx:sx + w]
+        hh, ww = min(src.shape[0], f.shape[0] - dy), min(src.shape[1], f.shape[1] - dx)
+        if hh > 0 and ww > 0:
+            f[dy:dy + hh, dx:dx + ww] = src[:hh, :ww]
+        out.append(f)
+    return out
 
 
 def monster_name(sec7):
@@ -510,6 +587,7 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list
     skel = Skeleton.__new__(Skeleton)
     skel.parents, skel.lengths, skel.rest = [], [], []
     verts, vbones, polys, images = [], [], [], []
+    dyntex = []
     anims = None
     bnames = []
     prev_base = 0
@@ -544,6 +622,14 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list
             mat, uv = part.textures.locate(tpage, clut, uvs)
             polys.append((tuple(i + vo for i in idx), uv, mat + mo if mat >= 0 else -1, double))
         images.extend(part.textures.images)
+        for e in getattr(part, "dyntex", ()):
+            if e["tex"] >= len(part.textures.tims):
+                continue
+            mode = part.textures.tims[e["tex"]].mode
+            per_image = {mo + k: dyntex_frames(part.textures.images[k], mode, e)
+                         for (ti, _clut), k in part.textures.materials.items() if ti == e["tex"]}
+            if per_image:
+                dyntex.append((e, per_image))
     skel.count = len(skel.parents)
     if labels is None:
         labels = MONSTER_ANIMS if parts and parts[0].name is not None else PARTY_ANIMS
@@ -552,7 +638,27 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list
                  anim_names=clip_list or clip_names(len(anims), labels))
     if part_bones and any(part_bones) and len(bnames) == len(m.parents):
         m.bone_names = _unique_bone_names(bnames)
+    m.tex_anims = dyntex_clips(m, dyntex)
     return m
+
+
+def dyntex_clips(m, dyntex):
+    """Texture animation clips of an export.Model from [(entry, {image: frames})]."""
+    clips = []
+    blinks = sum(1 for e, _ in dyntex if e["speed"] == 0 and len(e["sprites"]) == 2)
+    nblink = 0
+    for e, per_image in dyntex:
+        ticks, keys = dyntex_timeline(e)
+        if e["speed"] == 0 and len(e["sprites"]) == 2:
+            nblink += 1
+            name = "eye_blink" if blinks == 1 else f"eye_blink_{nblink}"
+        else:
+            name = f"texture_{e['slot']:02d}"
+        tracks = [dict(material=k, frames=per_image[mat["src_image"]], keys=[(t, s + 1) for t, s in keys])
+                  for k, mat in enumerate(m.materials) if mat.get("src_image") in per_image]
+        if tracks:
+            clips.append(dict(name=name, fps=FPS, ticks=ticks, tracks=tracks))
+    return clips
 
 
 def skeleton_only(bf):
