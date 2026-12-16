@@ -248,8 +248,12 @@ class Ripper:
                     found[d] = (code, st, [img.disc])
         for d, (code, st, discs) in found.items():
             place = names.stage_name(code)
-            top = "UNUSED" if code in names.UNUSED_STAGES else None
-            base = self.folder("stages", f"{code} {place}" if place else code, top)
+            # named by their code alone (the place is in manifest.tsv), except the unused
+            # ones, whose name says what they were meant for
+            if code in names.UNUSED_STAGES:
+                base = self.folder("stages", f"{code} {place}" if place else code, "UNUSED")
+            else:
+                base = self.folder("stages", code)
             self.run(lambda: self.write("stages", base, stage.build_model(base, st),
                                         dict(code=code, name=place, discs=_discs(discs))), code)
         log(f"  stages: {len(found)}")
