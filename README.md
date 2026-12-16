@@ -144,6 +144,9 @@ python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,su
   character archives).
 - `stage.py`: battle stages.
 - `battleseq.py`: battle animation sequences, read to name the clips.
+- `bone_names.json`: bone names for the monsters, party bodies and weapons (`Head`,
+  `L_arm_1`…; from HobbitDur's FF8 Ultimate Editor, GPL-3). Bones without a name there
+  are `bone_NN`; a party member's weapon bones are `Weapon_…`.
 - `fieldscript.py`: field map scripts and dialogue, read to name the NPCs.
 - `world.py`: world map terrain (`wmx.obj`, textures in `texl.obj` and `wmset.obj`) and
   the objects/vehicles of `wmset.obj`, after OpenVIII's world map module.

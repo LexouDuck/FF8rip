@@ -443,20 +443,58 @@ def clip_names(count, labels):
     return [f"anim_{i:02d}_{labels[i]}" if i in labels else f"anim_{i:02d}" for i in range(count)]
 
 
-def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list=None):
+_BONE_NAMES = None
+
+
+def bone_names(code, count):
+    """Hand-made bone names for battle file code (c0m001, d0c000, d0w000...) from
+    bone_names.json (HobbitDur's FF8 Ultimate Editor, GPL-3), or None if it has none or
+    not as many as the skeleton has bones."""
+    global _BONE_NAMES
+    if _BONE_NAMES is None:
+        import json
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bone_names.json")
+        try:
+            with open(path, encoding="utf-8") as f:
+                _BONE_NAMES = json.load(f)
+        except (OSError, ValueError):
+            _BONE_NAMES = {}
+    names = _BONE_NAMES.get(f"{code}.dat")
+    return list(names) if names and len(names) == count else None
+
+
+def _unique_bone_names(names):
+    """Names usable as COLLADA sids and Blender bone names: words joined by _, unique."""
+    out, seen = [], set()
+    for n in names:
+        base = "_".join("".join(c if c.isalnum() else " " for c in n).split()) or "bone"
+        cand, k = base, 2
+        while cand.lower() in seen:
+            cand, k = f"{base}_{k}", k + 1
+        seen.add(cand.lower())
+        out.append(cand)
+    return out
+
+
+def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list=None, part_bones=None):
     """One skinned export.Model from BattleFiles that share a timeline: a monster alone, or
     a party body plus a weapon. Each part with a skeleton adds its bones (its root becomes
     another root of the model); a part without one uses the bones of the part before it.
     Clip i plays animation i of every part together. clip_list: explicit clip names
-    (instead of anim_NN plus labels)."""
+    (instead of anim_NN plus labels). part_bones: per part, its bone names or None
+    (bone_NN)."""
     skel = Skeleton.__new__(Skeleton)
     skel.parents, skel.lengths, skel.rest = [], [], []
     verts, vbones, polys, images = [], [], [], []
     anims = None
+    bnames = []
     prev_base = 0
     for part in parts:
         if part.skel:
             base = len(skel.parents)
+            given = part_bones[parts.index(part)] if part_bones else None
+            bnames += given or [f"bone_{base + b:02d}" for b in range(len(part.skel.parents))]
             skel.parents += [p + base if p >= 0 else -1 for p in part.skel.parents]
             skel.lengths += part.skel.lengths
             skel.rest += part.skel.rest
@@ -487,8 +525,11 @@ def build_model(name, parts, scale=1.0 / UNITS_PER_METRE, labels=None, clip_list
     if labels is None:
         labels = MONSTER_ANIMS if parts and parts[0].name is not None else PARTY_ANIMS
     anims = anims or []
-    return to_model(name, skel, verts, vbones, polys, images, anims, scale,
-                    anim_names=clip_list or clip_names(len(anims), labels))
+    m = to_model(name, skel, verts, vbones, polys, images, anims, scale,
+                 anim_names=clip_list or clip_names(len(anims), labels))
+    if part_bones and any(part_bones) and len(bnames) == len(m.parents):
+        m.bone_names = _unique_bone_names(bnames)
+    return m
 
 
 def skeleton_only(bf):

@@ -134,7 +134,9 @@ class Ripper:
                 top, prefix = names.monster_folder(name)
                 base = self.folder("monsters", base, top, prefix + base)
                 labels = battleseq.animation_labels(bf, kernel) or None
-                self.run(lambda: self.write("monsters", base, battle.build_model(base, [bf], labels=labels),
+                bones = [_bones(code, bf)]
+                self.run(lambda: self.write("monsters", base, battle.build_model(base, [bf], labels=labels,
+                                                                                 part_bones=bones),
                                             dict(code=code, name=name, discs=_discs(discs))), code)
             log(f"  monsters: {len(found)}")
 
@@ -153,23 +155,26 @@ class Ripper:
             for code, (kind, bf, discs) in files.items():
                 ch = code[1]
                 if kind == "body" and "party" in cats:
-                    parts = [bf]
+                    parts, bones = [bf], [_bones(code, bf)]
                     w = first_weapon.get(ch)
                     if w:
                         parts.append(files[w][1])
+                        bones.append(_bones(w, files[w][1], "Weapon "))
                     name = names.body_name(code)
                     base = self.folder("party", name)
                     info = dict(code=code + (f"+{w}" if w else ""), name=name, discs=_discs(discs))
                     # the weapon file holds the body's sequences (Edea's body has her own)
                     labels = battleseq.animation_labels(parts[-1], party=True) or None
-                    self.run(lambda: self.write("party", base, battle.build_model(base, parts, labels=labels),
-                                                info), code)
+                    self.run(lambda: self.write("party", base, battle.build_model(base, parts, labels=labels,
+                                                                                  part_bones=bones), info), code)
                     n_body += 1
                 elif kind == "weapon" and "weapons" in cats:
                     if bf.skel:
-                        parts = [bf]
+                        parts, bones = [bf], [_bones(code, bf)]
                     elif ch in first_body:
-                        parts = [battle.skeleton_only(files[first_body[ch]][1]), bf]
+                        body = files[first_body[ch]][1]
+                        parts = [battle.skeleton_only(body), bf]
+                        bones = [_bones(first_body[ch], body), None]
                     else:
                         log(f"  {code}: weapon without a skeleton and no body to hold it, skipped")
                         continue
@@ -177,8 +182,8 @@ class Ripper:
                     base = self.folder("weapons", name, dirname=name.replace("-", " "))
                     info = dict(code=code, name=name, discs=_discs(discs))
                     labels = battleseq.animation_labels(bf, party=True) or None
-                    self.run(lambda: self.write("weapons", base, battle.build_model(base, parts, labels=labels),
-                                                info), code)
+                    self.run(lambda: self.write("weapons", base, battle.build_model(base, parts, labels=labels,
+                                                                                    part_bones=bones), info), code)
                     n_weap += 1
             log(f"  party: {n_body} bodies, {n_weap} weapons")
 
@@ -348,6 +353,12 @@ def _field_model(base, c, binds):
     named = c.named_anims()
     return field.build_model(base, c.fm, [a for _n, a in named], bind=binds.get(id(c)),
                              names=[n for n, _a in named])
+
+
+def _bones(code, bf, prefix=""):
+    """The bone names of battle file code (names from bone_names.json), or None."""
+    n = battle.bone_names(code, len(bf.skel.parents)) if bf.skel else None
+    return [prefix + b for b in n] if n else None
 
 
 def _double_sided(bf):
