@@ -75,8 +75,8 @@ def tim_list(data, base=0):
 class FieldModel:
     def __init__(self, data, model_off, tims, wide_anims=None):
         hdr = struct.unpack_from("<7I2H8I", data, model_off)
-        (nb, nv, _ta, nf, _u1, ngroups, _u2, ntri, nquad,
-         o_bones, o_verts, _o_ta, o_faces, _o_u1, o_groups, o_anims, _o_u2) = hdr
+        (nb, nv, ta_size, nf, _u1, ngroups, _u2, ntri, nquad,
+         o_bones, o_verts, o_ta, o_faces, _o_u1, o_groups, o_anims, _o_u2) = hdr
         if not (0 < nb < 128 and 0 < nv < 8192 and nf < 8192 and ngroups < 512):
             raise FormatError("bad model header")
         M = model_off
@@ -104,6 +104,7 @@ class FieldModel:
                 continue
             self.faces.append((idx[:n], uv[:n], tex))
         self.anims = read_animations(data, M + o_anims, nb, wide_anims) if o_anims else []
+        self.texanims = read_texanims(data[M + o_ta:M + o_ta + ta_size]) if ta_size < 4096 else []
 
     @property
     def bone_count(self):
@@ -162,6 +163,56 @@ def _read_animations(data, p, nbones, wide):
             rot[f] = np.stack([a, b, c], 1) << 2
         out.append((pos, rot))
     return out, clean
+
+
+def read_texanims(sec):
+    """The model's texture animations (its blinking eyes): entries of u8 texture, u8 ?,
+    u8 ticks (?), u8 width, height (texels), u8 sprite count, u16 x, y of the area the
+    faces use, u16 0, then each sprite's u16 x, y: pictures elsewhere on the texture
+    copied over the area. The eyes' area shows them open; sprite 0 is the closed eyes,
+    sprite 1 the open ones again."""
+    out, o = [], 0
+    while o + 12 <= len(sec):
+        tex, _unk, ticks, w, h, n = sec[o:o + 6]
+        if not n or o + 12 + 4 * n > len(sec):
+            break
+        dst = struct.unpack_from("<2H", sec, o + 6)
+        sprites = [struct.unpack_from("<2H", sec, o + 12 + 4 * k) for k in range(n)]
+        out.append(dict(tex=tex, ticks=ticks, size=(w, h), dst=dst, sprites=sprites))
+        o += 12 + 4 * n
+    return out
+
+
+BLINK_OPEN = 60         # ticks between blinks in the exported clip (the game's timing varies)
+
+
+def texanim_clips(m, fm, image_of_tex):
+    """Texture animation clips (eye blinks) of a field export.Model."""
+    clips = []
+    for i, e in enumerate(fm.texanims):
+        img = image_of_tex.get(e["tex"])
+        if img is None:
+            continue
+        base = next((mat["rgba"] for mat in m.materials if mat.get("src_image") == img), None)
+        if base is None:
+            continue
+        (dx, dy), (w, h) = e["dst"], e["size"]
+        frames = []
+        for sx, sy in e["sprites"]:
+            f = base.copy()
+            src = base[sy:sy + h, sx:sx + w]
+            hh, ww = min(src.shape[0], f.shape[0] - dy), min(src.shape[1], f.shape[1] - dx)
+            if hh > 0 and ww > 0:
+                f[dy:dy + hh, dx:dx + ww] = src[:hh, :ww]
+            frames.append(f)
+        closed = e["ticks"] or 4
+        keys = [(0, 0)] + [(BLINK_OPEN + closed * k, k + 1) for k in range(len(frames))]
+        ticks = BLINK_OPEN + closed * len(frames)
+        tracks = [dict(material=k, frames=frames, keys=keys)
+                  for k, mat in enumerate(m.materials) if mat.get("src_image") == img]
+        name = "eye_blink" if len(fm.texanims) == 1 else f"eye_blink_{i + 1}"
+        clips.append(dict(name=name, fps=FPS, ticks=ticks, tracks=tracks))
+    return clips
 
 
 def load_mch(data):
@@ -282,6 +333,8 @@ def build_model(name, fm, anims=None, scale=1.0 / UNITS_PER_METRE, bind=None, na
         w, h = t.pixel_width, t.height
         polys.append((idx, np.array([[u / w, v / h] for u, v in uv]), mats[tex], True))
     anims = fm.anims if anims is None else anims
-    return battle.to_model(name, skel, fm.verts, fm.vbones, polys, images, anims, scale,
-                           pos_scale=POS_SCALE, fps=FPS, rot_order="xyz", axes=AXES, pos_axes=POS_AXES,
-                           bind=bind, anim_names=names)
+    m = battle.to_model(name, skel, fm.verts, fm.vbones, polys, images, anims, scale,
+                        pos_scale=POS_SCALE, fps=FPS, rot_order="xyz", axes=AXES, pos_axes=POS_AXES,
+                        bind=bind, anim_names=names)
+    m.tex_anims = texanim_clips(m, fm, mats)
+    return m

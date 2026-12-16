@@ -108,6 +108,8 @@ Clips:
   15-59 ticks) and `texture_NN` for the other entries of their dynamic texture section
   (section 4; format from HobbitDur's FF8 Ultimate Editor), each stepping through its
   pictures on its own (in-game the animation sequences trigger them);
+- field models: `eye_blink` (their model's texture animation: the closed eyes, then the
+  open ones), every 2 s;
 
 DAE and OBJ have no texture animations. `--blender-safe` leaves them out of the glTFs
 too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
