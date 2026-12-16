@@ -217,7 +217,9 @@ def make_sample(img, extra, out_path, log=print, wanted=()):
     # ---- magic overlays holding summoned creatures
     if "summons" in wanted and battle:
         import names
-        for eid in sorted(set(names.SUMMONS)):
+        # and those of the GFs whose summons aren't ripped yet (Leviathan, Ifrit, Bahamut,
+        # Cerberus, Alexander, the Brothers, Eden), to work on their format
+        for eid in sorted(set(names.SUMMONS) | {6, 201, 202, 203, 204, 205, 206}):
             i = names.MAG_OVL_BASE + eid
             if i < len(battle["entries"]) and battle["entries"][i][1]:
                 pick(*battle["entries"][i], f"battle {i} summon overlay")
