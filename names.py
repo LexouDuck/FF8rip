@@ -361,18 +361,34 @@ SUMMONS.update({k: "Death Reaper" for k in (8, 14, 74, 345)})
 SUMMONS.update({k: "Angelo" for k in (86, 87, 88, 89, 91, 92, 93, 94)})
 SUMMONS.update({k: "Boko" for k in (97, 98, 99, 100)})
 SUMMONS.update({k: "Gilgamesh" for k in (327, 328, 329, 330)})
+# the GFs with a cinematic summon (their models are bare sections, see summon.loose)
+SUMMONS.update({6: "Leviathan", 201: "Ifrit", 202: "Bahamut", 203: "Cerberus", 204: "Alexander",
+                205: "Brothers", 206: "Eden"})
 
 
 # files whose creature isn't the effect's main one
 SUMMON_FILES = {"mag099_b.4e0": "Fat Chocobo", "mag325_h.dat": "Gilgamesh (arm)", "mag326_b.dat": "Gilgamesh (cape)",
-                "mag326_e.dat": "Gilgamesh (helmet and cape)"}
+                "mag326_e.dat": "Gilgamesh (helmet and cape)",
+                "mag204_b.03": "Minotaur", "mag205.ovl": "Sacred", "mag202.ovl": "Bahamut head"}
+# summoned models that go in the folder of another one: the GFs that are also fought as
+# bosses share their boss model's folder (as <name>_summon), effect pieces their GF's
+SUMMON_WITH = {"Ifrit": "Ifrit", "Bahamut": "Bahamut", "Bahamut head": "Bahamut",
+               "Cerberus": "Cerberus", "Minotaur": "Minotaur", "Sacred": "Sacred",
+               "Leviathan": "Leviathan", "Leviathan water A": "Leviathan",
+               "Leviathan water B": "Leviathan", "Leviathan water C": "Leviathan",
+               "Diablos sphere": "Diablos", "Gilgamesh cape strip": "Gilgamesh (helmet and cape)"}
 
 
 # props of the summons, by (magic file, n-th model in it)
 SUMMON_PROPS = {("mag088.ovl", 1): "Angelo bone",
                 ("mag218.ovl", 0): "Zantetsuken", ("mag326.ovl", 0): "Zantetsuken",
                 ("mag327.ovl", 0): "Zantetsuken", ("mag327.ovl", 1): "Masamune",
-                ("mag327.ovl", 2): "Excalibur", ("mag327.ovl", 3): "Excalipoor"}
+                ("mag327.ovl", 2): "Excalibur", ("mag327.ovl", 3): "Excalipoor",
+                ("mag324_h.02", 1): "Diablos sphere",
+                ("mag326_e.dat", 1): "Gilgamesh cape strip", ("mag326_e.dat", 2): "Gilgamesh cape strip",
+                ("mag326_e.dat", 3): "Gilgamesh cape strip", ("mag326_e.dat", 4): "Gilgamesh cape strip",
+                ("mag005_b.02", 0): "Leviathan water A", ("mag005_b.02", 1): "Leviathan water B",
+                ("mag006.ovl", 0): "Leviathan water C"}
 
 
 def summon_name(file_name):

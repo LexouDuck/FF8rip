@@ -236,7 +236,19 @@ class Ripper:
             name = label(fname, k)
             stem = fname.replace(".", "_")
             base = name if name and by_name[name] == 1 else f"{name}_{stem}" if name else stem
-            base = self.folder("summons", base)
+            host = names.SUMMON_WITH.get(name)
+            if host:
+                # next to the boss model of the same creature, or the GF it belongs to
+                boss = layout.LAYOUT.get("monsters", {}).get(safe(host)) if host == name else None
+                where = (boss or layout.LAYOUT.get("summons", {}).get(safe(host))
+                         or layout.LAYOUT.get("monsters", {}).get(safe(host))
+                         or f"{FOLDERS['summons']}/{safe(host)}")
+                top, _, sub = where.rpartition("/")
+                if host == name and boss:
+                    base += "_summon"
+                base = self.folder("summons", base, top=top, dirname=sub, group=True)
+            else:
+                base = self.folder("summons", base)
             discs = [d for m in members for d in m[3]]
             codes = ",".join(f"{m[0]}" + (f"#{m[1]}" if m[1] else "") for m in members)
             if len(members) > 1:

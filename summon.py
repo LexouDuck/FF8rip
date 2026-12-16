@@ -9,9 +9,12 @@ Their textures are TIMs elsewhere in the group (or in the overlay), uploaded to 
 position in their header; several files of a group often share a VRAM area, so a face
 takes the first candidate TIM that covers both its texture area and its palette row.
 
-The GFs with a cinematic of their own (Ifrit, Bahamut, Cerberus, Alexander, the Brothers,
-Eden, Leviathan) use a different, script-driven format and aren't covered.
+The GFs with a cinematic of their own (Leviathan, Ifrit, Bahamut, Cerberus, Alexander, the
+Brothers, Eden) have the same sections with no container header around them: a skeleton,
+the geometry right after it, then the animations (see loose()), inside their overlay or a
+data file. Their textures are headerless and aren't found yet.
 """
+import re
 import struct
 
 import battle
@@ -31,6 +34,52 @@ def containers(data):
         if len(bf.geom.polys) >= 8:
             out.append(o)
     return out
+
+
+def loose(data, min_polys=8):
+    """Battle models stored as bare sections, without a container header (the big GFs'
+    summon overlays and data files): a skeleton (16 + 48 * bones bytes), the geometry
+    right after it, then the animations. [(offset, BattleFile, end of geometry)]."""
+    out = []
+    n = len(data)
+    after = 0
+    for m in _SKELETON.finditer(data):
+        o = m.start()
+        if o & 3 or o < after:
+            continue
+        nb = data[o]
+        g = o + 16 + 48 * nb
+        if g + 8 > n:
+            continue
+        nobj = struct.unpack_from("<I", data, g)[0]
+        if not 1 <= nobj <= 64 or struct.unpack_from("<I", data, g + 4)[0] != 4 + 4 * nobj:
+            continue
+        try:
+            skel = battle.Skeleton(data[o:g])
+            geom = battle.Geometry(data[g:])
+        except (battle.FormatError, struct.error, ValueError, IndexError):
+            continue
+        if len(geom.polys) < min_polys or (len(geom.bones) and geom.bones.max() >= nb):
+            continue
+        gend = g + geom.end
+        anims = []
+        for a in range((gend + 3) & ~3, min(gend + 64, n - 8), 4):
+            cnt, first = struct.unpack_from("<2I", data, a)
+            if 1 <= cnt <= 512 and first == 4 + 4 * cnt:
+                anims = battle.read_animations(data[a:], nb)
+                break
+        bf = battle.BattleFile.__new__(battle.BattleFile)
+        bf.secs = [data[o:g], data[g:gend], b"", b""]
+        bf.skel, bf.geom, bf.anims = skel, geom, anims
+        bf.name = None
+        bf.textures = battle.TextureSet([])
+        out.append((o, bf, gend))
+        after = gend
+    return out
+
+
+# bone count (u8, then 0), 14 bytes, then the root bone's parent 0xFFFF
+_SKELETON = re.compile(rb"(?=[\x02-\xc8]\x00.{14}\xff\xff)", re.S)
 
 
 def load(data):

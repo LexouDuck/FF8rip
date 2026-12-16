@@ -102,6 +102,7 @@ class Geometry:
                 p += 20
                 self.polys.append(((base + (a & 0xFFF), base + (b & 0xFFF), base + (c & 0xFFF), base + (d & 0xFFF)),
                                    (uv0, uv1, uv2, uv3), clut, tpage, not a & 0x8000))
+            self.end = max(getattr(self, "end", 0), p)
         self.verts = np.array(self.verts, float).reshape(-1, 3)
         self.bones = np.array(self.bones, np.int64)
         n = len(self.verts)

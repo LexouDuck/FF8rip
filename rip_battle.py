@@ -119,15 +119,23 @@ def summons(img, log):
         if data is None:
             continue
         offs = [0] if data[:8] == b"\x04\0\0\0\x18\0\0\0" else []
-        if fname.endswith(".ovl") or not offs:
-            if not fname.endswith(".ovl"):
-                continue
+        if fname.endswith(".ovl") and not offs:
             offs = summon.containers(data)
+        models = []
+        spans = []
         for o in offs:
             try:
                 bf = summon.load(data[o:])
             except READ_ERRORS:
                 continue
+            end = o + struct.unpack_from("<I", data, o + 4 + 4 * 4)[0]
+            models.append((o, bf, end))
+            spans.append((o, end))
+        # the big GFs (Ifrit, Bahamut, Eden...): bare skeleton + geometry + animations
+        for o, bf, end in summon.loose(data):
+            if not any(a <= o < b for a, b in spans):
+                models.append((o, bf, end))
+        for o, bf, end in models:
             # candidate textures: TIMs in this file, then its group's files, then nearby files
             g = names.mag_group(fname)
             group = groups.get(g, [])
@@ -141,5 +149,4 @@ def summons(img, log):
                 if j != i and get(j) is not None:
                     cands += summon.tims_of(get(j))
             bf.textures = battle.TextureSet(cands, match_clut=True)
-            end = o + struct.unpack_from("<I", data, o + 4 + 4 * 4)[0]
             yield i, fname, o, bf, data[o:end]
