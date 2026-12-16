@@ -110,6 +110,9 @@ Clips:
   pictures on its own (in-game the animation sequences trigger them);
 - field models: `eye_blink` (their model's texture animation: the closed eyes, then the
   open ones), every 2 s;
+- stages: `texture_NN`. Their animations are code in the stage files, not data, so the
+  list is OpenVIII's (worked out by watching the game) in `stage.STAGE_ANIMS`: stages 8,
+  20, 30, 31, 48, 51, 52, 79, 107, 108, 136, 147;
 
 DAE and OBJ have no texture animations. `--blender-safe` leaves them out of the glTFs
 too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).

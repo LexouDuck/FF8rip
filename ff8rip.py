@@ -276,7 +276,7 @@ class Ripper:
             # files named by their code alone (the place is in manifest.tsv; the folder
             # comes from layout.py)
             base = self.folder("stages", code, "UNUSED" if code in names.UNUSED_STAGES else None)
-            self.run(lambda: self.write("stages", base, stage.build_model(base, st),
+            self.run(lambda: self.write("stages", base, stage.build_model(base, st, number=int(code[5:8])),
                                         dict(code=code, name=place, discs=_discs(discs))), code)
         log(f"  stages: {len(found)}")
 
