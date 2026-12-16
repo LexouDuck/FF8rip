@@ -113,6 +113,9 @@ Clips:
 - stages: `texture_NN`. Their animations are code in the stage files, not data, so the
   list is OpenVIII's (worked out by watching the game) in `stage.STAGE_ANIMS`: stages 8,
   20, 30, 31, 48, 51, 52, 79, 107, 108, 136, 147;
+- world map: `water`, every animated water/beach texture (wmset sections 17 and 41: beach
+  pictures and water palettes) over one cycle of them all (6 s), each texture area on a
+  material of its own (`_cellN`).
 
 DAE and OBJ have no texture animations. `--blender-safe` leaves them out of the glTFs
 too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
@@ -137,7 +140,7 @@ too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
   scale has nothing to do with the battle/field ones.
 - The terrain carries the game's own normals (it is lit in-game; unlit materials, like
   everything else, show the textures as they are).
-- Water and beaches are animated in-game (palette cycling); the rip has their first frame.
+- Water and beaches are animated (see Texture animations).
 - `wmy.obj`, next to `wmx.obj` on the disc, holds the same segments in another order
   (every one of its segments is a copy of one of wmx's), so it isn't ripped.
 

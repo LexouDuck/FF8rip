@@ -14,11 +14,13 @@ high nibble); each 64 x 64 tile of a TIM has its own palette, and the low nibble
 tile's number, so every TIM comes out as one PNG with each tile through its own palette.
 Roads/rails (flag 0x20) and water (flag 0x40) use texture pages that wmset.obj loads at
 fixed VRAM places: the road page at (832, 256) 4-bit, the water/beach page at (768, 384)
-8-bit (the game animates the water palettes; the rip has the first frame).
+8-bit; the game animates the water's palettes (section 41) and paints beach frames over
+parts of it (section 17), exported as a texture animation.
 
 Layout found with OpenVIII's world map module (Core/World) and the qhimm wiki pages
 on wmx.obj and wmset.
 """
+import math
 import struct
 
 import numpy as np
@@ -136,6 +138,11 @@ class Textures:
                     pass
         self.road = _compose([t for t in tims if t.mode == 0], 832, 256, 4, 256, 256)
         self.water = _compose([t for t in tims if t.mode == 1], 768, 384, 8, 256, 128)
+        self.water_tims = [t for t in tims if t.mode == 1 and 768 <= t.rect[0] < 896 and 384 <= t.rect[1] < 512]
+        try:
+            self.water_anims = water_animations(wmset)
+        except (struct.error, ValueError):
+            self.water_anims = []
         self.images = {}
 
     def image(self, key):
@@ -177,6 +184,101 @@ class Textures:
         return ("texl", tp, clut), 256
 
 
+    def water_cell(self, us, vs):
+        """Index in water_tims of the TIM holding a water polygon's texels (None if they
+        straddle several)."""
+        for i, t in enumerate(self.water_tims):
+            x, y = (t.rect[0] - 768) * 2, t.rect[1] - 384
+            if all(x <= u < x + t.pixel_width for u in us) and all(y <= v < y + t.height for v in vs):
+                return i
+        return None
+
+    def animated_cells(self):
+        return {i for i, t in enumerate(self.water_tims) for a in self.water_anims if _touches(t, a)}
+
+    def water_clip(self, materials):
+        """One clip animating every water material (key "cell": its water TIM): each cell
+        through the beach and palette animations that touch it, over a whole cycle of
+        them all."""
+        anims = self.water_anims
+        if not anims:
+            return None
+        period = 1
+        for a in anims:
+            period = math.lcm(period, a["timeout"] * len(a["order"]))
+        tracks = []
+        for k, mat in enumerate(materials):
+            cell = mat.get("cell")
+            if cell is None:
+                continue
+            mine = [a for a in anims if _touches(self.water_tims[cell], a)]
+            ticks = sorted({t for a in mine for t in range(0, period, a["timeout"])})
+            frames, frame_of, keys = [], {}, []
+            for t in ticks:
+                state = tuple(a["order"][(t // a["timeout"]) % len(a["order"])] for a in mine)
+                if state not in frame_of:
+                    frames.append(self._water_frame(cell, mine, state))
+                    frame_of[state] = len(frames)
+                keys.append((t, frame_of[state]))
+            tracks.append(dict(material=k, frames=frames, keys=keys))
+        return dict(name="water", fps=64, ticks=period, tracks=tracks) if tracks else None
+
+    def _water_frame(self, cell, anims, state):
+        """The water page with one TIM repainted by the given animation frames."""
+        t = self.water_tims[cell]
+        words = t.words.copy()
+        pal = t.palette(0)
+        for a, f in zip(anims, state):
+            data = a["frames"][f]
+            if a["kind"] == "palette":
+                pal = data.reshape(-1)
+            else:
+                x, y = a["vram"][0] - t.rect[0], a["vram"][1] - t.rect[1]
+                h, w = min(data.shape[0], words.shape[0] - y), min(data.shape[1], words.shape[1] - x)
+                words[y:y + h, x:x + w] = data[:h, :w]
+        page = self.water.copy()
+        copy = TIM.__new__(TIM)
+        copy.__dict__.update(t.__dict__)
+        copy.words = words
+        rgba = copy.rgba(palette=pal)
+        px, py = (t.rect[0] - 768) * 2, t.rect[1] - 384
+        hh, ww = min(rgba.shape[0], page.shape[0] - py), min(rgba.shape[1], page.shape[1] - px)
+        page[py:py + hh, px:px + ww] = rgba[:hh, :ww]
+        return page
+
+
+def water_animations(wmset):
+    """wmset section 17 (beach: pictures copied over parts of the water page) and 41
+    (water: palettes swapped), as OpenVIII reads them (Core/World/wmset.cs): per
+    animation u8 ?, u8 frame time (1/64 s), u8 frame count, u8 back-and-forth, u16 VRAM
+    x, y of the picture (or palette) it replaces (section 41: 4 more bytes), then a u32
+    offset per frame to a TIM-like image block (u32 17 or 18, 1, size, u16 x, y, w, h,
+    16-bit words)."""
+    out = []
+    for sec, kind in ((17, "pixels"), (41, "palette")):
+        for off in section_items(wmset, sec):
+            _unk, timeout, n, back, vx, vy = struct.unpack_from("<4B2H", wmset, off)
+            if not n or not timeout:
+                continue
+            p = off + 8 + (4 if kind == "palette" else 0)
+            frames = []
+            for i in range(n):
+                q = p + struct.unpack_from("<I", wmset, p + 4 * i)[0]
+                w, h = struct.unpack_from("<2H", wmset, q + 16)
+                frames.append(np.frombuffer(wmset, np.uint16, w * h, q + 20).reshape(h, w).copy())
+            order = list(range(n)) + (list(range(n - 2, 0, -1)) if back else [])
+            out.append(dict(kind=kind, vram=(vx, vy), timeout=timeout, frames=frames, order=order))
+    return out
+
+
+def _touches(t, a):
+    """Whether animation a changes TIM t (its picture or its palette)."""
+    if a["kind"] == "palette":
+        return t.clut_rect is not None and (t.clut_rect[0], t.clut_rect[1]) == a["vram"]
+    x, y = a["vram"]
+    return t.rect[0] <= x < t.rect[0] + t.rect[2] and t.rect[1] <= y < t.rect[1] + t.rect[3]
+
+
 # --------------------------------------------------------------------------- export
 
 AXES = np.array([[1, 0, 0], [0, -1, 0], [0, 0, -1]], float)   # x east, height down, y -> Y up, north = -Z
@@ -194,6 +296,7 @@ def build_model(name, wmx, tex, segments, scale=1.0 / UNITS_PER_METRE, per_segme
     materials, mat_of = [], {}
     objects = {}
     missing = 0
+    animated = tex.animated_cells()     # water TIMs the game animates: own materials
     for index, slot in segments:
         blocks = segment(wmx, index)
         if blocks is None:
@@ -208,17 +311,22 @@ def build_model(name, wmx, tex, segments, scale=1.0 / UNITS_PER_METRE, per_segme
                     continue
                 key, height = Textures.page_of(q)
                 trans = bool(q[14] & FLAG_TRANSPARENT)
-                mk = (key, trans)
+                cell = None
+                if key == "water" and animated:
+                    cell = tex.water_cell(q[6:12:2], q[7:12:2])
+                    cell = cell if cell in animated else None
+                mk = (key, trans, cell)
                 if mk not in mat_of:
                     img = tex.image(key)
                     if img is None:
                         mat_of[mk] = -1
                     else:
                         mat_of[mk] = len(materials)
-                        same = mat_of.get((key, not trans), -1)
+                        same = next((v for (k2, _t, _c), v in mat_of.items() if k2 == key and v >= 0
+                                     and v != mat_of[mk]), -1)
                         materials.append(dict(rgba=img, blend="add" if trans else "mask",
-                                              suffix="_half" if trans else "",
-                                              image=same if same >= 0 else len(materials)))
+                                              suffix=("_half" if trans else "") + (f"_cell{cell}" if cell is not None else ""),
+                                              image=same if same >= 0 else len(materials), cell=cell))
                 mi = mat_of[mk]
                 p = (verts[list(f)] + origin) @ AXES.T * scale
                 uv = np.array([(q[6 + 2 * c] + 0.5) / 256.0 for c in range(3)]), \
@@ -257,6 +365,8 @@ def build_model(name, wmx, tex, segments, scale=1.0 / UNITS_PER_METRE, per_segme
     m.meshes = meshes
     m.materials = materials
     m.extras = dict(segments=len(segments) - missing, missing_segments=missing)
+    clip = tex.water_clip(materials)
+    m.tex_anims = [clip] if clip else []
     return m
 
 
