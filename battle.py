@@ -377,20 +377,42 @@ def to_model(name, skel, verts, vbones, polys, images, anims, scale=1.0 / UNITS_
         materials.append(dict(rgba=images[img_i], blend="mask", double_sided=double,
                               suffix="_2sided" if double else "",
                               image=first if first is not None else len(materials)))
+    # Which side of its surface each face corner is on: thin parts are often two faces
+    # back to back on the same vertices (Creeps, manes, capes), and a vertex normal
+    # averaged over both cancels out. A vertex gets one normal per side: the side of its
+    # largest face, and the opposite one.
+    side = {}
+    if prims:
+        all_c = np.concatenate([np.array(prims[k]["corners"], np.int64) for k in sorted(prims)])
+        tri_p = world[all_c].reshape(-1, 3, 3)
+        fn = np.cross(tri_p[:, 1] - tri_p[:, 0], tri_p[:, 2] - tri_p[:, 0])
+        fn_c = np.repeat(fn, 3, axis=0)
+        area = np.linalg.norm(fn_c, axis=1)
+        ref = {}
+        for c, a, n in zip(all_c.tolist(), area, fn_c):
+            if c not in ref or a > ref[c][0]:
+                ref[c] = (a, n)
+        flags = np.array([float(n @ ref[c][1] < 0) for c, n in zip(all_c.tolist(), fn_c)])
+        o = 0
+        for k in sorted(prims):
+            n = len(prims[k]["corners"])
+            side[k] = flags[o:o + n]
+            o += n
     mesh = []
     for key in sorted(prims):
         pr = prims[key]
         mat = mat_index[key]
         corners = np.array(pr["corners"], np.int64)
         uv = np.array(pr["uv"], float)
-        # one output vertex per distinct (vertex, uv)
-        key = np.concatenate([corners[:, None].astype(float), np.round(uv * 8192)], axis=1)
-        uniq, inv = np.unique(key, axis=0, return_inverse=True)
+        # one output vertex per distinct (vertex, side, uv)
+        k2 = np.concatenate([corners[:, None].astype(float), side[key][:, None], np.round(uv * 8192)], axis=1)
+        uniq, inv = np.unique(k2, axis=0, return_inverse=True)
         src = uniq[:, 0].astype(np.int64)
         mesh.append(dict(material=mat, pos=world[src].astype(np.float32),
-                         uv=(uniq[:, 1:3] / 8192).astype(np.float32),
-                         tris=inv.reshape(-1, 3).astype(np.uint32), joint=bones[src].astype(np.uint16), src=src))
-    if mesh:     # smooth normals shared by every copy of a source vertex
+                         uv=(uniq[:, 2:4] / 8192).astype(np.float32),
+                         tris=inv.reshape(-1, 3).astype(np.uint32), joint=bones[src].astype(np.uint16),
+                         src=src * 2 + uniq[:, 1].astype(np.int64)))
+    if mesh:     # smooth normals shared by every copy of a source vertex (on one side)
         offs = np.cumsum([0] + [len(p["pos"]) for p in mesh])
         allpos = np.vstack([p["pos"] for p in mesh])
         alltri = np.vstack([p["tris"] + offs[i] for i, p in enumerate(mesh)])
