@@ -221,7 +221,7 @@ class Textures:
                     frame_of[state] = len(frames)
                 keys.append((t, frame_of[state]))
             tracks.append(dict(material=k, frames=frames, keys=keys))
-        return dict(name="water", fps=64, ticks=period, tracks=tracks) if tracks else None
+        return dict(name="water", fps=64, ticks=period, tracks=tracks, realtime=True) if tracks else None
 
     def _water_frame(self, cell, anims, state):
         """The water page with one TIM repainted by the given animation frames."""

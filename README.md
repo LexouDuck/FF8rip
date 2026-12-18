@@ -46,6 +46,9 @@ python ff8rip.py "FF8 (Disc 1).cue" -o out -v
 # other output formats (default: gltf alone)
 python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,dae,obj
 
+# every animation at 30 frames per second (default: the game's rates, 15 or 30)
+python ff8rip.py "FF8 (Disc 1).cue" -o out --fps 30
+
 # glTFs without texture animations (for importers that don't handle them, e.g. Blender)
 python ff8rip.py "FF8 (Disc 1).cue" -o out --blender-safe
 ```
@@ -72,7 +75,9 @@ Monsters, party members and weapons are ~1.65 m for Squall's battle stance; fiel
 put Squall at 1.77 m; stages use the battle scale. Everything is Y up, metres, facing +Z.
 
 The bind pose (and the OBJ's pose) is the first frame of the idle animation. Animations
-run at the game's rates: 15 fps for battle, 30 fps for field models.
+run at the game's rates: 15 fps for battle, 30 fps for field models (`--fps N` plays them
+all at N, with the texture animations of battle and field models; those of stages and the
+world map run on the game's clocks, not frames, and keep their timing).
 
 ### Animation clips
 

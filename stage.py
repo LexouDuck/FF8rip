@@ -316,5 +316,5 @@ def _texture_clips(anims, materials, tim):
                     frames.append(fr)
                 tracks.append(dict(material=k, frames=frames, keys=[(t, f + 1) for t, f in keys]))
         if tracks:
-            clips.append(dict(name=f"texture_{n:02d}", fps=1000, ticks=ms, tracks=tracks))
+            clips.append(dict(name=f"texture_{n:02d}", fps=1000, ticks=ms, tracks=tracks, realtime=True))
     return clips

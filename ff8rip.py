@@ -129,7 +129,8 @@ class Ripper:
         rel = self.where[(category, base)]
         path = os.path.join(self.args.out, rel)
         model.name = base
-        written = export.write_all(path, model, self.formats, self.blends)
+        written = export.write_all(path, model, self.formats, self.blends,
+                                   adjust=lambda m: cli.adjust(self.args, m))
         self.log.model(f"{rel}/{base}", str(info.get("code") or "-"), written)
         tris = sum(len(p["tris"]) for _n, prims in model.meshes for p in prims)
         self.rows.append(dict(category=category, folder=rel, **info, bones=len(model.parents or []),
@@ -454,6 +455,7 @@ def main():
                     help="with --dump sample: comma-separated extras to include: output folder names of field "
                          "models (their maps' archives), 'summons' (magic overlays), 'world' (whole terrain)")
     cli.add_tmp(ap, "decoded .ecm images need ~700 MB")
+    cli.add_fps(ap, "the game's: 15 for battle models, 30 for field models")
     ap.add_argument("--blender-safe", action="store_true",
                     help="no texture animations in the glTFs (KHR_animation_pointer / KHR_texture_transform)")
     args = ap.parse_args()

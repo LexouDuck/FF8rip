@@ -301,17 +301,23 @@ def to_model(model, tex_anims=None):
                     offs = np.array([k[1] for k in keys], np.float32)
                 chans.append(rm.Channel(mats[m], "uv_offset", times, offs, "STEP"))
             if chans:
-                out.animations.append(rm.Animation(a["name"], chans, fps=a["fps"], frames=a["ticks"]))
+                if a.get("realtime"):           # ticks of a clock, not frames: --fps leaves it alone
+                    out.animations.append(rm.Animation(a["name"], chans))
+                else:
+                    out.animations.append(rm.Animation(a["name"], chans, fps=a["fps"], frames=a["ticks"]))
     return out
 
 
-def write_all(folder, model, formats=("gltf",), blend=None):
+def write_all(folder, model, formats=("gltf",), blend=None, adjust=None):
     """Write model (an export.Model) in each format, with its textures, through riplib.
-    blend: a riplib.blend.BlendJobs, for the blend format. Returns the riplib model written."""
+    blend: a riplib.blend.BlendJobs, for the blend format; adjust(riplib model): applies the
+    command line's options (riplib.cli.adjust). Returns the riplib model written."""
     os.makedirs(folder, exist_ok=True)
     for fn in os.listdir(folder):       # PNGs left by an earlier run would linger
         if fn.startswith(f"{model.name}_tex") and fn.endswith(".png"):
             os.remove(os.path.join(folder, fn))
     out = to_model(model)
+    if adjust:
+        adjust(out)
     rexport.write_model(folder, out, formats, tex_anims=TEXTURE_ANIMATIONS, blend=blend)
     return out
