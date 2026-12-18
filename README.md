@@ -40,6 +40,9 @@ python ff8rip.py "FF8 (Disc 1).cue" -o out --only field
 # what would be ripped (folder and file, file code), without writing anything
 python ff8rip.py "FF8 (Disc 1).cue" --list --only monsters
 
+# more output: a traceback for each model that fails
+python ff8rip.py "FF8 (Disc 1).cue" -o out -v
+
 # other output formats (default: gltf alone)
 python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,dae,obj
 

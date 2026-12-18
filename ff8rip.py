@@ -33,7 +33,6 @@ import os
 import re
 import sys
 import tempfile
-import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -93,7 +92,7 @@ class Ripper:
         self.used = set()
         self.files = set()                  # (folder, file name), lowercased
         self.where = {}
-        self.log = Log()
+        self.log = Log(verbose=args.verbose)
 
     def folder(self, category, name, top=None, dirname=None, group=False):
         """A free name for a model: its files are <top>/<dirname>/<name>.*, top defaulting
@@ -383,7 +382,6 @@ class Ripper:
             self.write(category, base, build(), info)
         except Exception as e:
             self.log.fail(what, e)
-            traceback.print_exc()
 
 
 def _field_model(base, c, binds):
@@ -450,6 +448,7 @@ def main():
     ap.add_argument("--only", help="comma-separated categories to rip: " + ", ".join(CATEGORIES))
     cli.add_formats(ap)
     cli.add_list(ap)
+    cli.add_verbose(ap)
     cli.add_dump(ap, DUMPS)
     ap.add_argument("--with", dest="wanted", default="",
                     help="with --dump sample: comma-separated extras to include: output folder names of field "
