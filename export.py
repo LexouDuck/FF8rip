@@ -22,8 +22,9 @@ from riplib import model as rm
 
 GENERATOR = "ff8rip"
 
-# glTF texture animations (KHR_texture_transform offsets driven by KHR_animation_pointer).
-# Off = "Blender-safe" output: every texture as it is at rest, no extra extensions.
+# Texture animations (flipbooks become a sheet of frames the UVs scroll through; clips that
+# shift UVs, which glTF holds as KHR_texture_transform offsets driven by
+# KHR_animation_pointer). Off (--no-tex-anims): every texture as it is at rest.
 TEXTURE_ANIMATIONS = True
 
 
@@ -308,16 +309,23 @@ def to_model(model, tex_anims=None):
     return out
 
 
-def write_all(folder, model, formats=("gltf",), blend=None, adjust=None):
+def write_all(folder, model, formats=("gltf",), blend=None, adjust=None, gltf_tex_anims=False):
     """Write model (an export.Model) in each format, with its textures, through riplib.
     blend: a riplib.blend.BlendJobs, for the blend format; adjust(riplib model): applies the
-    command line's options (riplib.cli.adjust). Returns the riplib model written."""
+    command line's options (riplib.cli.adjust); gltf_tex_anims: the texture animations in the
+    .gltf / .glb too (--gltf-tex-anims; the .blend has them anyway, unless
+    TEXTURE_ANIMATIONS is off). Returns the riplib model written."""
     os.makedirs(folder, exist_ok=True)
     for fn in os.listdir(folder):       # PNGs left by an earlier run would linger
         if fn.startswith(f"{model.name}_tex") and fn.endswith(".png"):
             os.remove(os.path.join(folder, fn))
-    out = to_model(model)
-    if adjust:
-        adjust(out)
-    rexport.write_model(folder, out, formats, tex_anims=TEXTURE_ANIMATIONS, blend=blend)
+    adjust = adjust or (lambda m: m)
+    # without texture animations in them, the files show the plain textures, not frame sheets
+    out = adjust(to_model(model, TEXTURE_ANIMATIONS and gltf_tex_anims))
+    files = [f for f in formats if f != "blend"]
+    rexport.write_model(folder, out, files, tex_anims=gltf_tex_anims)
+    if "blend" in formats:
+        animated = out if gltf_tex_anims or not TEXTURE_ANIMATIONS else adjust(to_model(model, True))
+        rexport.write_model(folder, animated, ["blend"], tex_anims=gltf_tex_anims, blend=blend,
+                            blend_tex_anims=True)
     return out

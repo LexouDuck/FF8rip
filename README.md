@@ -55,8 +55,8 @@ python ff8rip.py "FF8 (Disc 1).cue" -o out --no-anims
 # static models: no skeletons, the meshes frozen in their bind pose
 python ff8rip.py "FF8 (Disc 1).cue" -o out --no-bones
 
-# glTFs without texture animations (for importers that don't handle them, e.g. Blender)
-python ff8rip.py "FF8 (Disc 1).cue" -o out --blender-safe
+# glTFs with the texture animations (for viewers that read KHR_animation_pointer)
+python ff8rip.py "FF8 (Disc 1).cue" -o out --gltf-tex-anims
 ```
 
 Inputs can be `.cue`, raw `.bin` (2352-byte sectors), `.iso`, `.bin.ecm`, an
@@ -111,9 +111,10 @@ all zero, which folds the limbs into a line), so they have no `_default`.
 
 ### Texture animations
 
-The PS1 animates textures in two ways, both in the glTFs as extra animation clips that
-drive `KHR_texture_transform` offsets through `KHR_animation_pointer` (both listed in
-`extensionsUsed` only, so viewers that don't know them still load the model, at rest):
+The PS1 animates textures in two ways, both in the `.blend` files, and in the glTFs with
+`--gltf-tex-anims`, as extra animation clips that drive `KHR_texture_transform` offsets
+through `KHR_animation_pointer` (both listed in `extensionsUsed` only, so viewers that
+don't know them still load the model, at rest):
 
 - repainting part of a texture in VRAM (blinking eyes, mouths, flickering lights,
   beaches): every frame is stacked under the texture in a `<name>_texNN_anim.png`
@@ -137,9 +138,9 @@ Clips:
   pictures and water palettes) over one cycle of them all (6 s), each texture area on a
   material of its own (`_cellN`).
 
-DAE and OBJ have no texture animations. `--no-tex-anims` leaves them out (no `_anim.png`
-frame stacks, no clips). `--blender-safe` leaves them out of the glTFs
-too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
+DAE and OBJ have no texture animations, nor the glTFs without `--gltf-tex-anims` (no
+`_anim` PNGs, no extensions beyond `KHR_materials_unlit`). `--no-tex-anims` leaves them out
+of the `.blend` files too.
 
 ### Stage notes
 

@@ -130,7 +130,8 @@ class Ripper:
         path = os.path.join(self.args.out, rel)
         model.name = base
         written = export.write_all(path, model, self.formats, self.blends,
-                                   adjust=lambda m: cli.adjust(self.args, m))
+                                   adjust=lambda m: cli.adjust(self.args, m),
+                                   gltf_tex_anims=self.args.gltf_tex_anims)
         self.log.model(f"{rel}/{base}", str(info.get("code") or "-"), written)
         tris = sum(len(p["tris"]) for _n, prims in model.meshes for p in prims)
         self.rows.append(dict(category=category, folder=rel, **info, bones=len(model.parents or []),
@@ -459,10 +460,9 @@ def main():
     cli.add_no_bones(ap, "in the bind pose")
     cli.add_no_anims(ap)
     cli.add_no_tex_anims(ap)
-    ap.add_argument("--blender-safe", action="store_true",
-                    help="no texture animations in the glTFs (KHR_animation_pointer / KHR_texture_transform)")
+    cli.add_gltf_tex_anims(ap)
     args = ap.parse_args()
-    export.TEXTURE_ANIMATIONS = not (args.blender_safe or args.no_tex_anims)
+    export.TEXTURE_ANIMATIONS = not args.no_tex_anims
     cats = CATEGORIES
     if args.only:
         cats = tuple(c.strip().lower() for c in args.only.split(",") if c.strip())
