@@ -9,7 +9,7 @@ folders: one folder per model, each containing
 | `<name>.glb` | with `--formats glb`: the same in one binary glTF file |
 | `<name>.dae` | with `--formats dae`: COLLADA 1.4.1: skinned mesh, skeleton, all animations on one timeline + `<animation_clip>` ranges |
 | `<name>.obj` / `.mtl` | with `--formats obj`: static mesh in the bind pose |
-| `<name>.blend` | with `--formats blend`: the glTF imported into Blender, saved (needs Blender: on the PATH, or through `BLENDER`) |
+| `<name>.blend` | with `--formats blend`: the glTF imported into Blender, saved (needs Blender: `--blender PATH`, on the PATH, or through `BLENDER`) |
 | `<name>_texNN.png` | textures, used by all of the above |
 
 plus a `manifest.tsv` listing every model (category, folder, file code, name, discs it was

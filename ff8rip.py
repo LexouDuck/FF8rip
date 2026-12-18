@@ -87,7 +87,7 @@ class Ripper:
     def __init__(self, args):
         self.args = args
         self.formats = cli.formats(args)
-        self.blends = BlendJobs(tmpdir=args.tmp, log=log)
+        self.blends = BlendJobs(args.blender, args.tmp, log)
         self.rows = []
         self.used = set()
         self.files = set()                  # (folder, file name), lowercased
@@ -449,6 +449,7 @@ def main():
     cli.add_formats(ap)
     cli.add_list(ap)
     cli.add_verbose(ap)
+    cli.add_blender(ap)
     cli.add_dump(ap, DUMPS)
     ap.add_argument("--with", dest="wanted", default="",
                     help="with --dump sample: comma-separated extras to include: output folder names of field "
