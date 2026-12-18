@@ -456,6 +456,7 @@ def main():
                          "models (their maps' archives), 'summons' (magic overlays), 'world' (whole terrain)")
     cli.add_tmp(ap, "decoded .ecm images need ~700 MB")
     cli.add_fps(ap, "the game's: 15 for battle models, 30 for field models")
+    cli.add_no_bones(ap, "in the bind pose")
     ap.add_argument("--blender-safe", action="store_true",
                     help="no texture animations in the glTFs (KHR_animation_pointer / KHR_texture_transform)")
     args = ap.parse_args()
