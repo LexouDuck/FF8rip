@@ -458,10 +458,11 @@ def main():
     cli.add_fps(ap, "the game's: 15 for battle models, 30 for field models")
     cli.add_no_bones(ap, "in the bind pose")
     cli.add_no_anims(ap)
+    cli.add_no_tex_anims(ap)
     ap.add_argument("--blender-safe", action="store_true",
                     help="no texture animations in the glTFs (KHR_animation_pointer / KHR_texture_transform)")
     args = ap.parse_args()
-    export.TEXTURE_ANIMATIONS = not args.blender_safe
+    export.TEXTURE_ANIMATIONS = not (args.blender_safe or args.no_tex_anims)
     cats = CATEGORIES
     if args.only:
         cats = tuple(c.strip().lower() for c in args.only.split(",") if c.strip())

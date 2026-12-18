@@ -137,7 +137,8 @@ Clips:
   pictures and water palettes) over one cycle of them all (6 s), each texture area on a
   material of its own (`_cellN`).
 
-DAE and OBJ have no texture animations. `--blender-safe` leaves them out of the glTFs
+DAE and OBJ have no texture animations. `--no-tex-anims` leaves them out (no `_anim.png`
+frame stacks, no clips). `--blender-safe` leaves them out of the glTFs
 too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
 
 ### Stage notes
