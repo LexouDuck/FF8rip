@@ -32,7 +32,6 @@ import copy
 import os
 import re
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -454,7 +453,7 @@ def main():
     ap.add_argument("--with", dest="wanted", default="",
                     help="with --dump sample: comma-separated extras to include: output folder names of field "
                          "models (their maps' archives), 'summons' (magic overlays), 'world' (whole terrain)")
-    ap.add_argument("--tmp", help="folder for temporary files (decoded .ecm images need ~700 MB)")
+    cli.add_tmp(ap, "decoded .ecm images need ~700 MB")
     ap.add_argument("--blender-safe", action="store_true",
                     help="no texture animations in the glTFs (KHR_animation_pointer / KHR_texture_transform)")
     args = ap.parse_args()
@@ -467,7 +466,7 @@ def main():
             raise SystemExit(f"--only: unknown categories {bad} (use: {', '.join(CATEGORIES)})")
 
     dumps = cli.dump_kinds(args, DUMPS)
-    with tempfile.TemporaryDirectory(dir=args.tmp) as tmp:
+    with cli.tempdir(args, "ff8rip_") as tmp:
         imgs = []
         for path in args.discs:
             log(f"{path}:")
@@ -504,6 +503,8 @@ def main():
             r.world(imgs)
         if args.list:
             r.log.listed_done()
+            for img in imgs:
+                img.close()
             return
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
         r.log.warnings += r.blends.run()
