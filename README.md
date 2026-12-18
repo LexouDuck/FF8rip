@@ -6,8 +6,10 @@ folders: one folder per model, each containing
 | file | contents |
 |---|---|
 | `<name>.gltf` + `<name>.bin` | glTF 2.0: skinned mesh, **every animation as a separate clip** |
-| `<name>.dae` | COLLADA 1.4.1: skinned mesh, skeleton, all animations on one timeline + `<animation_clip>` ranges |
-| `<name>.obj` / `.mtl` | static mesh in the bind pose |
+| `<name>.glb` | with `--formats glb`: the same in one binary glTF file |
+| `<name>.dae` | with `--formats dae`: COLLADA 1.4.1: skinned mesh, skeleton, all animations on one timeline + `<animation_clip>` ranges |
+| `<name>.obj` / `.mtl` | with `--formats obj`: static mesh in the bind pose |
+| `<name>.blend` | with `--formats blend`: the glTF imported into Blender, saved (needs Blender: on the PATH, or through `BLENDER`) |
 | `<name>_texNN.png` | textures, used by all of the above |
 
 plus a `manifest.tsv` listing every model (category, folder, file code, name, discs it was
@@ -16,7 +18,8 @@ found on, bone/triangle/texture/animation counts).
 No file embeds its textures (The Models Resource rejects glTF/FBX submissions that do):
 keep the PNGs next to the model files when moving them.
 
-No GUI and no Blender needed: plain Python 3.9+ with `numpy` and `Pillow`.
+No GUI and no Blender needed (except for `.blend` files): plain Python 3.9+ with `numpy` and
+`Pillow`.
 
 ## Install
 
@@ -34,8 +37,8 @@ python ff8rip.py "FF8 (Disc 1).cue" "FF8 (Disc 2).cue" "FF8 (Disc 3).cue" "FF8 (
 python ff8rip.py "FF8 (Disc 1).cue" -o out --only monsters,party
 python ff8rip.py "FF8 (Disc 1).cue" -o out --only field
 
-# only some output formats
-python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,obj
+# other output formats (default: gltf alone)
+python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,dae,obj
 
 # glTFs without texture animations (for importers that don't handle them, e.g. Blender)
 python ff8rip.py "FF8 (Disc 1).cue" -o out --blender-safe

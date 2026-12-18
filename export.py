@@ -305,13 +305,13 @@ def to_model(model, tex_anims=None):
     return out
 
 
-def write_all(folder, model, formats=("gltf", "dae", "obj")):
+def write_all(folder, model, formats=("gltf",), blend=None):
     """Write model (an export.Model) in each format, with its textures, through riplib.
-    Returns the riplib model written."""
+    blend: a riplib.blend.BlendJobs, for the blend format. Returns the riplib model written."""
     os.makedirs(folder, exist_ok=True)
     for fn in os.listdir(folder):       # PNGs left by an earlier run would linger
         if fn.startswith(f"{model.name}_tex") and fn.endswith(".png"):
             os.remove(os.path.join(folder, fn))
     out = to_model(model)
-    rexport.write_model(folder, out, formats, tex_anims=TEXTURE_ANIMATIONS)
+    rexport.write_model(folder, out, formats, tex_anims=TEXTURE_ANIMATIONS, blend=blend)
     return out

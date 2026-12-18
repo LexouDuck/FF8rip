@@ -9,8 +9,8 @@ Usage:
 
 Each model gets its own folder, <category>/<name>/, containing:
     <name>.gltf + <name>.bin   skinned mesh, one animation per clip
-    <name>.dae                 COLLADA: skinned mesh + all clips on one timeline
-    <name>.obj / .mtl          static mesh in the bind pose
+    <name>.glb, .dae, .obj/.mtl, .blend   with --formats (COLLADA: all clips on one timeline;
+                               OBJ: static mesh in the bind pose; .blend: made by Blender)
     <name>_texNN.png           textures (referenced by all of the above, never embedded)
 plus manifest.tsv in the output folder.
 
@@ -50,6 +50,7 @@ import layout  # noqa: E402
 import world  # noqa: E402
 from ff8img import MissingData  # noqa: E402
 from riplib import cli  # noqa: E402
+from riplib.blend import BlendJobs  # noqa: E402
 from riplib.log import Log  # noqa: E402
 
 CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages", "world")
@@ -85,7 +86,8 @@ def write_tsv(path, rows):
 class Ripper:
     def __init__(self, args):
         self.args = args
-        self.formats = tuple(args.formats.split(","))
+        self.formats = cli.formats(args)
+        self.blends = BlendJobs(tmpdir=args.tmp, log=log)
         self.rows = []
         self.used = set()
         self.files = set()                  # (folder, file name), lowercased
@@ -128,7 +130,7 @@ class Ripper:
         rel = self.where[(category, base)]
         path = os.path.join(self.args.out, rel)
         model.name = base
-        written = export.write_all(path, model, self.formats)
+        written = export.write_all(path, model, self.formats, self.blends)
         self.log.model(f"{rel}/{base}", str(info.get("code") or "-"), written)
         tris = sum(len(p["tris"]) for _n, prims in model.meshes for p in prims)
         self.rows.append(dict(category=category, folder=rel, **info, bones=len(model.parents or []),
@@ -443,7 +445,7 @@ def main():
     ap.add_argument("discs", nargs="+", help="disc images (one per disc), FF8DISCn.IMG files or sample zips")
     ap.add_argument("-o", "--out", default="ff8rip_out", help="output folder (default: ff8rip_out)")
     ap.add_argument("--only", help="comma-separated categories to rip: " + ", ".join(CATEGORIES))
-    ap.add_argument("--formats", default="gltf,dae,obj", help="output formats (default: gltf,dae,obj)")
+    cli.add_formats(ap)
     cli.add_dump(ap, DUMPS)
     ap.add_argument("--with", dest="wanted", default="",
                     help="with --dump sample: comma-separated extras to include: output folder names of field "
@@ -496,6 +498,7 @@ def main():
         if "world" in cats:
             r.world(imgs)
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
+        r.log.warnings += r.blends.run()
         for img in imgs:
             img.close()
         r.log.done(args.out)
