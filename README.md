@@ -37,6 +37,9 @@ python ff8rip.py "FF8 (Disc 1).cue" "FF8 (Disc 2).cue" "FF8 (Disc 3).cue" "FF8 (
 python ff8rip.py "FF8 (Disc 1).cue" -o out --only monsters,party
 python ff8rip.py "FF8 (Disc 1).cue" -o out --only field
 
+# what would be ripped (folder and file, file code), without writing anything
+python ff8rip.py "FF8 (Disc 1).cue" --list --only monsters
+
 # other output formats (default: gltf alone)
 python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,dae,obj
 

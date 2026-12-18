@@ -5,6 +5,7 @@ ff8rip - batch-rip 3D models from the PlayStation version of Final Fantasy VIII.
 Usage:
     python ff8rip.py "Final Fantasy VIII (Disc 1).cue" ... "(Disc 4).cue" -o out/
     python ff8rip.py DISC1.cue -o out/ --only monsters,party
+    python ff8rip.py DISC1.cue --list                    (what would be ripped)
     python ff8rip.py "Final Fantasy VIII (Disc 1).cue" --dump sample
 
 Each model gets its own folder, <category>/<name>/, containing:
@@ -159,9 +160,8 @@ class Ripper:
                 base = self.folder("monsters", base, top, prefix + base)
                 labels = battleseq.animation_labels(bf, kernel) or None
                 bones = [_bones(code, bf)]
-                self.run(lambda: self.write("monsters", base, battle.build_model(base, [bf], labels=labels,
-                                                                                 part_bones=bones),
-                                            dict(code=code, name=name, discs=_discs(discs))), code)
+                self.rip("monsters", base, lambda: battle.build_model(base, [bf], labels=labels, part_bones=bones),
+                         dict(code=code, name=name, discs=_discs(discs)), code)
             log(f"  monsters: {len(found)}")
 
         if "party" in cats or "weapons" in cats:
@@ -189,8 +189,8 @@ class Ripper:
                     info = dict(code=code + (f"+{w}" if w else ""), name=name, discs=_discs(discs))
                     # the weapon file holds the body's sequences (Edea's body has her own)
                     labels = battleseq.animation_labels(parts[-1], party=True) or None
-                    self.run(lambda: self.write("party", base, battle.build_model(base, parts, labels=labels,
-                                                                                  part_bones=bones), info), code)
+                    self.rip("party", base, lambda: battle.build_model(base, parts, labels=labels, part_bones=bones),
+                             info, code)
                     n_body += 1
                 elif kind == "weapon" and "weapons" in cats:
                     if bf.skel:
@@ -206,8 +206,8 @@ class Ripper:
                     base = self.folder("weapons", name, dirname=name.replace("-", " "))
                     info = dict(code=code, name=name, discs=_discs(discs))
                     labels = battleseq.animation_labels(bf, party=True) or None
-                    self.run(lambda: self.write("weapons", base, battle.build_model(base, parts, labels=labels,
-                                                                                    part_bones=bones), info), code)
+                    self.rip("weapons", base, lambda: battle.build_model(base, parts, labels=labels, part_bones=bones),
+                             info, code)
                     n_weap += 1
             log(f"  party: {n_body} bodies, {n_weap} weapons")
 
@@ -262,9 +262,8 @@ class Ripper:
                 part, clips = bf, None
             if any((m[0], m[1]) in names.SUMMON_PROPS for m in members):
                 part = _double_sided(part)
-            self.run(lambda: self.write("summons", base,
-                                        battle.build_model(base, [part], labels={}, clip_list=clips),
-                                        dict(code=codes, name=name or "", discs=_discs(discs))), codes)
+            self.rip("summons", base, lambda: battle.build_model(base, [part], labels={}, clip_list=clips),
+                     dict(code=codes, name=name or "", discs=_discs(discs)), codes)
         log(f"  summons: {len(groups)} models ({len(found)} files)")
 
     # ---------------------------------------------------------------- stages
@@ -283,8 +282,8 @@ class Ripper:
             # files named by their code alone (the place is in manifest.tsv; the folder
             # comes from layout.py)
             base = self.folder("stages", code, "UNUSED" if code in names.UNUSED_STAGES else None)
-            self.run(lambda: self.write("stages", base, stage.build_model(base, st, number=int(code[5:8])),
-                                        dict(code=code, name=place, discs=_discs(discs))), code)
+            self.rip("stages", base, lambda: stage.build_model(base, st, number=int(code[5:8])),
+                     dict(code=code, name=place, discs=_discs(discs)), code)
         log(f"  stages: {len(found)}")
 
     # ---------------------------------------------------------------- world map
@@ -314,21 +313,21 @@ class Ripper:
         nseg = len(wmx) // world.SEGMENT_SIZE
         dl = _discs(discs)
         base = self.folder("world", "World map")
-        self.run(lambda: self.write("world", base, world.build_model(base, wmx, tex, world.main_segments()),
-                                    dict(code="wmx.obj", name="World map", discs=dl)), "world map")
+        self.rip("world", base, lambda: world.build_model(base, wmx, tex, world.main_segments()),
+                 dict(code="wmx.obj", name="World map", discs=dl), "world map")
         for group, segs in world.variant_groups().items():
             if all(i >= nseg for i, _s in segs):
                 continue
             base = self.folder("world", f"World map variant - {group}")
-            self.run(lambda: self.write("world", base, world.build_model(base, wmx, tex, segs),
-                                        dict(code="wmx.obj " + ",".join(str(i) for i, _s in segs),
-                                             name=world.VARIANT_NOTES[group], discs=dl)), group)
+            self.rip("world", base, lambda: world.build_model(base, wmx, tex, segs),
+                     dict(code="wmx.obj " + ",".join(str(i) for i, _s in segs),
+                          name=world.VARIANT_NOTES[group], discs=dl), group)
         objs = world.objects(wmset)
         for k, obj in enumerate(objs):
             name = world.OBJECT_NAMES[k] if k < len(world.OBJECT_NAMES) else f"Object {k}"
             base = self.folder("world", name)
-            self.run(lambda: self.write("world", base, world.build_object(base, obj),
-                                        dict(code=f"wmset.obj 16/{k}", name=name, discs=dl)), name)
+            self.rip("world", base, lambda: world.build_object(base, obj),
+                     dict(code=f"wmset.obj 16/{k}", name=name, discs=dl), name)
         log(f"  world map: {min(nseg, world.MAP_W * world.MAP_H)}/{world.MAP_W * world.MAP_H} segments"
             f" (+{max(0, nseg - world.MAP_W * world.MAP_H)} variants), {len(objs)} objects")
 
@@ -344,7 +343,7 @@ class Ripper:
             top = "PARTY_FIELD" if names.FIELD_MAIN.get(code) in names.PARTY_CHARACTERS else None
             base = self.folder("field", name, top)
             info = dict(code=key, name=name, discs=_discs(c.discs), maps=len(c.places))
-            self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), key)
+            self.rip("field", base, lambda: _field_model(base, c, binds), info, key)
         counts = collections.Counter(c.name for c in npcs.values())
         taken = set()
         for key, c in npcs.items():
@@ -372,12 +371,16 @@ class Ripper:
             name = fname
             base = self.folder("field", fname, top, label, group=group)
             info = dict(code=c.name or "", name=who or (label or ""), discs=_discs(c.discs), maps=len(c.places))
-            self.run(lambda: self.write("field", base, _field_model(base, c, binds), info), name)
+            self.rip("field", base, lambda: _field_model(base, c, binds), info, name)
         log(f"  field: {len(mains)} main characters, {len(npcs)} other models")
 
-    def run(self, fn, what):
+    def rip(self, category, base, build, info, what):
+        """Build a model (build()) and write it; with --list, only say what would be written."""
+        if self.args.list:
+            self.log.listed(f"{self.where[(category, base)]}/{base}", str(info.get("code") or "-"))
+            return
         try:
-            fn()
+            self.write(category, base, build(), info)
         except Exception as e:
             self.log.fail(what, e)
             traceback.print_exc()
@@ -446,6 +449,7 @@ def main():
     ap.add_argument("-o", "--out", default="ff8rip_out", help="output folder (default: ff8rip_out)")
     ap.add_argument("--only", help="comma-separated categories to rip: " + ", ".join(CATEGORIES))
     cli.add_formats(ap)
+    cli.add_list(ap)
     cli.add_dump(ap, DUMPS)
     ap.add_argument("--with", dest="wanted", default="",
                     help="with --dump sample: comma-separated extras to include: output folder names of field "
@@ -486,7 +490,8 @@ def main():
                 imgs.append(img)
         if dumps:
             return
-        os.makedirs(args.out, exist_ok=True)
+        if not args.list:
+            os.makedirs(args.out, exist_ok=True)
         r = Ripper(args)
         r.battle(imgs, cats)
         if "summons" in cats:
@@ -497,6 +502,9 @@ def main():
             r.field(imgs)
         if "world" in cats:
             r.world(imgs)
+        if args.list:
+            r.log.listed_done()
+            return
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
         r.log.warnings += r.blends.run()
         for img in imgs:
