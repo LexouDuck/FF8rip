@@ -49,6 +49,7 @@ import stage  # noqa: E402
 import layout  # noqa: E402
 import world  # noqa: E402
 from ff8img import MissingData  # noqa: E402
+from riplib.log import Log  # noqa: E402
 
 CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages", "world")
 # top-level output folders (some items go elsewhere: bosses, unused ones, field party
@@ -86,7 +87,7 @@ class Ripper:
         self.used = set()
         self.files = set()                  # (folder, file name), lowercased
         self.where = {}
-        self.errors = 0
+        self.log = Log()
 
     def folder(self, category, name, top=None, dirname=None, group=False):
         """A free name for a model: its files are <top>/<dirname>/<name>.*, top defaulting
@@ -124,7 +125,8 @@ class Ripper:
         rel = self.where[(category, base)]
         path = os.path.join(self.args.out, rel)
         model.name = base
-        export.write_all(path, model, self.formats)
+        written = export.write_all(path, model, self.formats)
+        self.log.model(f"{rel}/{base}", str(info.get("code") or "-"), written)
         tris = sum(len(p["tris"]) for _n, prims in model.meshes for p in prims)
         self.rows.append(dict(category=category, folder=rel, **info, bones=len(model.parents or []),
                               triangles=tris, textures=len(model.used_materials()), animations=len(model.anims)))
@@ -371,9 +373,8 @@ class Ripper:
     def run(self, fn, what):
         try:
             fn()
-        except Exception:
-            self.errors += 1
-            log(f"  {what}: FAILED")
+        except Exception as e:
+            self.log.fail(what, e)
             traceback.print_exc()
 
 
@@ -486,7 +487,7 @@ def main():
         write_tsv(os.path.join(args.out, "manifest.tsv"), r.rows)
         for img in imgs:
             img.close()
-        log(f"done: {len(r.rows)} models in {args.out}" + (f", {r.errors} failed" if r.errors else ""))
+        r.log.done(args.out)
 
 
 if __name__ == "__main__":
