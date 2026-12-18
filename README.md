@@ -49,6 +49,9 @@ python ff8rip.py "FF8 (Disc 1).cue" -o out --formats gltf,dae,obj
 # every animation at 30 frames per second (default: the game's rates, 15 or 30)
 python ff8rip.py "FF8 (Disc 1).cue" -o out --fps 30
 
+# no animations (the texture animations stay)
+python ff8rip.py "FF8 (Disc 1).cue" -o out --no-anims
+
 # static models: no skeletons, the meshes frozen in their bind pose
 python ff8rip.py "FF8 (Disc 1).cue" -o out --no-bones
 
