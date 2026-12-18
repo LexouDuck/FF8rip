@@ -101,19 +101,12 @@ def make_sample(img, extra, out_path, log=print, wanted=()):
     exe_blobs = {}
     if disc is not None:
         cnf = files.get("SYSTEM.CNF")
-        exe_name = None
         if cnf:
-            data = disc.read_sectors(cnf[0], (cnf[1] + SECTOR - 1) // SECTOR)[:cnf[1]]
-            exe_blobs["SYSTEM.CNF"] = data
-            for line in data.decode("ascii", "replace").splitlines():
-                if line.strip().upper().startswith("BOOT"):
-                    exe_name = line.split("\\")[-1].split(":")[-1].split(";")[0].strip().upper()
-        if not exe_name or exe_name not in files:
-            exe_name = next((n for n in files if n[:4] in ("SLUS", "SLES", "SLPS", "SLPM", "SCES", "SCUS")), None)
-        if exe_name:
-            lba, size = files[exe_name]
-            exe_blobs[exe_name] = disc.read_sectors(lba, (size + SECTOR - 1) // SECTOR)[:size]
-        info["exe"] = exe_name
+            exe_blobs["SYSTEM.CNF"] = disc.read(*cnf)
+        exe = disc.boot_exe()
+        if exe:
+            exe_blobs[exe[0]] = exe[1]
+        info["exe"] = exe[0] if exe else None
     log(f"  {img.label}: disc {img.disc}, {'PAL' if img.pal else 'NTSC'} layout, "
         f"IMG at sector {img.img_lba}, {len(img.root)} root files")
 

@@ -364,42 +364,24 @@ def section_header(data):
 
 # --------------------------------------------------------------------------- opening
 
-def open_input(path, tmpdir, log=print):
-    """FF8Img for a disc image (.cue/.bin/.iso/.bin.ecm), an extracted FF8DISCn.IMG, or a
-    sample zip. Returns (img, extra) where extra has the disc's other files' info."""
-    import ecm
-    from discimage import DiscImage, bin_from_cue
+def open_game(path, tmpdir, log=print):
+    """FF8Img for a disc image (.cue/.bin/.iso/.bin.ecm, read through riplib.discimage), an
+    extracted FF8DISCn.IMG, or a sample zip. Returns (img, extra) where extra has the disc's
+    other files' info."""
+    from riplib import discimage
     if zipfile.is_zipfile(path):
         src = SampleSource(path)
         return FF8Img(src), dict(sample=src.info)
-    src = path
-    if path.lower().endswith(".cue"):
-        src = bin_from_cue(path)
-        if not os.path.exists(src) and os.path.exists(src + ".ecm"):
-            src += ".ecm"
-        elif not os.path.exists(src):
-            raise SystemExit(f"{path} refers to {os.path.basename(src)}, which doesn't exist next to it")
-    if ecm.is_ecm(src):
-        decoded = os.path.join(tmpdir, re.sub(r"[^\w.-]+", "_", os.path.basename(src)) + ".bin")
-        name = os.path.basename(src)
-
-        def progress(done, total):
-            print(f"\r  decoding {name}: {100 * done // max(total, 1)}%", end="", flush=True)
-
-        try:
-            ecm.decode(src, decoded, progress=progress)
-        except ecm.ECMError as e:
-            raise SystemExit(f"\n{e}")
-        print(f"\r  decoding {name}: done, checksum OK", flush=True)
-        src = decoded
-    with open(src, "rb") as f:
-        head = f.read(16)
-    if not head.startswith(b"\x00\xff\xff\xff") and src.upper().endswith(".IMG"):
-        return FF8Img(ImgFileSource(src)), {}
-    disc = DiscImage(src)
+    if path.upper().endswith(".IMG") and not discimage.is_disc_image(path):
+        return FF8Img(ImgFileSource(path)), {}
+    try:
+        disc = discimage.open_image(path, tmpdir, log)
+    except (OSError, discimage.DiscError) as e:
+        raise SystemExit(f"error: {e}")
     files = disc.files()
-    img = next((n for n in sorted(files) if re.match(r"FF8(DISC\d|TRY)\.IMG$", n)), None)
+    img = next((n for n in files if re.match(r"FF8(DISC\d|TRY)\.IMG$", n)), None)
     if img is None:
+        disc.close()
         raise SystemExit(f"{path}: no FF8DISCn.IMG on this disc - is it Final Fantasy VIII?")
     lba, size = files[img]
     m = re.match(r"FF8DISC(\d)", img)

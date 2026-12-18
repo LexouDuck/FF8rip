@@ -191,6 +191,9 @@ python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,su
 - `export.py`: glTF / COLLADA / OBJ / PNG writers.
 - `names.py`, `ff8text.py`: names of party models, weapons and battle stages (the latter
   from OpenVIII's stage list); FF8's text encoding.
+- `riplib/`: code shared by every *rip script (FF8rip, FF9rip, FFTrip, CvSotNrip, MGSrip,
+  MPHDSrip, SotCrip, SC2rip; the same files in each): `discimage.py` + `ecm.py` read disc
+  images (`.cue`/`.bin`/`.iso`/`.bin.ecm`), `ndsrom.py` DS ROMs.
 - `tools/render.py`: a small software renderer to check output without a 3D application.
 - `tools/blender_psx_colors.py`: Blender helper for stage colours (see above).
 

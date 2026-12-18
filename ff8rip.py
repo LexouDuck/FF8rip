@@ -37,7 +37,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from ff8img import open_input  # noqa: E402
+from ff8img import open_game  # noqa: E402
 import battle  # noqa: E402
 import battleseq  # noqa: E402
 import export  # noqa: E402
@@ -461,7 +461,7 @@ def main():
         imgs = []
         for path in args.discs:
             log(f"{path}:")
-            img, extra = open_input(path, tmp, log)
+            img, extra = open_game(path, tmp, log)
             if args.sample:
                 from sample import make_sample
                 wanted = tuple(w.strip() for w in args.wanted.split(",") if w.strip())
