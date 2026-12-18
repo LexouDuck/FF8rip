@@ -188,12 +188,13 @@ python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,su
 - `fieldscript.py`: field map scripts and dialogue, read to name the NPCs.
 - `world.py`: world map terrain (`wmx.obj`, textures in `texl.obj` and `wmset.obj`) and
   the objects/vehicles of `wmset.obj`, after OpenVIII's world map module.
-- `export.py`: glTF / COLLADA / OBJ / PNG writers.
+- `export.py`: the model the builders fill in, and its conversion to the riplib model
+  (`riplib/model.py`), which `riplib/export.py` writes as glTF / COLLADA / OBJ / PNG.
 - `names.py`, `ff8text.py`: names of party models, weapons and battle stages (the latter
   from OpenVIII's stage list); FF8's text encoding.
 - `riplib/`: code shared by every *rip script (FF8rip, FF9rip, FFTrip, CvSotNrip, MGSrip,
   MPHDSrip, SotCrip, SC2rip; the same files in each): `discimage.py` + `ecm.py` read disc
-  images (`.cue`/`.bin`/`.iso`/`.bin.ecm`), `ndsrom.py` DS ROMs.
+  images (`.cue`/`.bin`/`.iso`/`.bin.ecm`), `ndsrom.py` DS ROMs; `model.py` is the model every ripper builds before writing files (nodes, meshes, skins, materials, animations), which `export.py` writes as glTF, GLB, COLLADA and OBJ.
 - `tools/render.py`: a small software renderer to check output without a 3D application.
 - `tools/blender_psx_colors.py`: Blender helper for stage colours (see above).
 
