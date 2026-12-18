@@ -461,6 +461,7 @@ def main():
     cli.add_no_anims(ap)
     cli.add_no_tex_anims(ap)
     cli.add_gltf_tex_anims(ap)
+    cli.sort_help(ap, "ff8rip")
     args = ap.parse_args()
     export.TEXTURE_ANIMATIONS = not args.no_tex_anims
     cats = CATEGORIES
