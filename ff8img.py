@@ -12,7 +12,7 @@ sector (LBA) from tables:
 
 So we keep the LBA where the IMG begins and read through it. The bytes can come from a
 disc image (.bin/.cue/.iso, read in place), from an extracted FF8DISCn.IMG, or from a
-sample zip made with `ff8rip.py --sample` (only some sectors present).
+sample zip made with `ff8rip.py --dump sample` (only some sectors present).
 """
 import json
 import os

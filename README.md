@@ -144,20 +144,23 @@ too (no `_anim` PNGs, no extensions beyond `KHR_materials_unlit`).
 - `wmy.obj`, next to `wmx.obj` on the disc, holds the same segments in another order
   (every one of its segments is a copy of one of wmx's), so it isn't ripped.
 
-## Sample zips (for development)
+## Dumps and sample zips (for development)
+
+`--dump KINDS` writes things other than models, each into `<out>/_dump/<kind>/`, and stops:
+`files` copies every file of each disc image out of it; `sample` makes the sample zips:
 
 ```
-python ff8rip.py --sample "FF8 (Disc 1).cue"
+python ff8rip.py "FF8 (Disc 1).cue" --dump sample
 ```
 
-writes `ff8sample_disc1.zip` (~30 MB): the disc's file tables, the first bytes of every
+writes `_dump/sample/ff8sample_disc1.zip` (~30 MB): the disc's file tables, the first bytes of every
 file, every battle model, a spread of stages and field maps. ff8rip accepts it as input
 like a disc, which is how it was developed and tested without uploading whole discs.
 
 `--with` adds specific things to the sample, comma-separated:
 
 ```
-python ff8rip.py --sample "FF8 (Disc 1).cue" --with model_2dc674,model_7ed64f,summons,world
+python ff8rip.py "FF8 (Disc 1).cue" --dump sample --with model_2dc674,model_7ed64f,summons,world
 ```
 
 - an output folder name from the Field category (`model_2dc674`, `Squall`...): the

@@ -5,7 +5,7 @@ ff8rip - batch-rip 3D models from the PlayStation version of Final Fantasy VIII.
 Usage:
     python ff8rip.py "Final Fantasy VIII (Disc 1).cue" ... "(Disc 4).cue" -o out/
     python ff8rip.py DISC1.cue -o out/ --only monsters,party
-    python ff8rip.py --sample "Final Fantasy VIII (Disc 1).cue"
+    python ff8rip.py "Final Fantasy VIII (Disc 1).cue" --dump sample
 
 Each model gets its own folder, <category>/<name>/, containing:
     <name>.gltf + <name>.bin   skinned mesh, one animation per clip
@@ -20,8 +20,8 @@ characters and objects: the main characters with every animation the maps give t
 and every other model the maps use), stages (battle scenery, named after their location;
 the sky is its own object, "sky_NN").
 
---sample writes ff8sample_discN.zip: a small, representative part of the disc for
-developing and debugging ff8rip without the full image.
+--dump sample writes _dump/sample/ff8sample_discN.zip: a small, representative part of the
+disc for developing and debugging ff8rip without the full image.
 
 Inputs: .cue (+ .bin), .bin, .iso, .bin.ecm, an extracted FF8DISCn.IMG, or a sample zip.
 """
@@ -49,9 +49,12 @@ import stage  # noqa: E402
 import layout  # noqa: E402
 import world  # noqa: E402
 from ff8img import MissingData  # noqa: E402
+from riplib import cli  # noqa: E402
 from riplib.log import Log  # noqa: E402
 
 CATEGORIES = ("monsters", "party", "weapons", "summons", "field", "stages", "world")
+DUMPS = {"files": "the files of each disc image", "sample": "ff8sample_discN.zip, a small, representative "
+         "part of each disc for debugging ff8rip, see --with"}
 # top-level output folders (some items go elsewhere: bosses, unused ones, field party
 # members, field objects and the bosses' field models)
 FOLDERS = dict(monsters="ENEMY", party="PARTY_BATTLE", weapons="WEAPON", summons="SUMMON", field="NPC",
@@ -409,7 +412,7 @@ def _merged_anims(bf, members):
 
 
 def _read_world(img, lba, size, chunk=16 * world.SEGMENT_SIZE):
-    """wmx.obj, or as much of it as a --sample has (whole segments)."""
+    """wmx.obj, or as much of it as a --dump sample zip has (whole segments)."""
     out = bytearray()
     while len(out) < size:
         n = min(chunk, size - len(out))
@@ -441,10 +444,9 @@ def main():
     ap.add_argument("-o", "--out", default="ff8rip_out", help="output folder (default: ff8rip_out)")
     ap.add_argument("--only", help="comma-separated categories to rip: " + ", ".join(CATEGORIES))
     ap.add_argument("--formats", default="gltf,dae,obj", help="output formats (default: gltf,dae,obj)")
-    ap.add_argument("--sample", action="store_true",
-                    help="instead of ripping, write ff8sample_discN.zip with a small part of each disc")
+    cli.add_dump(ap, DUMPS)
     ap.add_argument("--with", dest="wanted", default="",
-                    help="with --sample: comma-separated extras to include: output folder names of field "
+                    help="with --dump sample: comma-separated extras to include: output folder names of field "
                          "models (their maps' archives), 'summons' (magic overlays), 'world' (whole terrain)")
     ap.add_argument("--tmp", help="folder for temporary files (decoded .ecm images need ~700 MB)")
     ap.add_argument("--blender-safe", action="store_true",
@@ -458,20 +460,29 @@ def main():
         if bad:
             raise SystemExit(f"--only: unknown categories {bad} (use: {', '.join(CATEGORIES)})")
 
+    dumps = cli.dump_kinds(args, DUMPS)
     with tempfile.TemporaryDirectory(dir=args.tmp) as tmp:
         imgs = []
         for path in args.discs:
             log(f"{path}:")
             img, extra = open_game(path, tmp, log)
-            if args.sample:
-                from sample import make_sample
-                wanted = tuple(w.strip() for w in args.wanted.split(",") if w.strip())
-                make_sample(img, extra, f"ff8sample_disc{img.disc or 0}.zip", log, wanted)
+            if dumps:
+                if "files" in dumps:
+                    if extra.get("disc") is None:
+                        log(f"  {path}: not a disc image, no files to write")
+                    else:
+                        cli.dump_disc_files(extra["disc"], os.path.join(cli.dump_folder(args.out, "files"),
+                                                                        f"disc{img.disc or 0}"), log)
+                if "sample" in dumps:
+                    from sample import make_sample
+                    wanted = tuple(w.strip() for w in args.wanted.split(",") if w.strip())
+                    make_sample(img, extra, os.path.join(cli.dump_folder(args.out, "sample"),
+                                                         f"ff8sample_disc{img.disc or 0}.zip"), log, wanted)
                 img.close()
             else:
                 log(f"  {img.label}: disc {img.disc}, {'PAL' if img.pal else 'NTSC'}")
                 imgs.append(img)
-        if args.sample:
+        if dumps:
             return
         os.makedirs(args.out, exist_ok=True)
         r = Ripper(args)

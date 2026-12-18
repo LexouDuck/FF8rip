@@ -72,7 +72,7 @@ VARIANT_NOTES = {
 
 def segment(data, index, base=0):
     """[(polygons, vertices, normals)] for the 16 blocks of a segment (None if the data
-    is short, as in a --sample). polygons: list of 16-byte tuples."""
+    is short, as in a --dump sample zip). polygons: list of 16-byte tuples."""
     b = base + index * SEGMENT_SIZE
     if b + SEGMENT_SIZE > len(data):
         return None

@@ -1,5 +1,5 @@
 """
-`ff8rip.py --sample`: pack a small, representative part of a disc into one zip, so the
+`ff8rip.py --dump sample`: pack a small, representative part of a disc into one zip, so the
 ripper can be developed and debugged without uploading a whole disc image.
 
 The zip holds:
